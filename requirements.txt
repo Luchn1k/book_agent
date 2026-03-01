@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+langchain
+langgraph
+langchain-google-genai
+langchain-groq
+ollama
+firebase-admin
+langchain-community
+langgraph-checkpoint-sqlite
