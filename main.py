@@ -61,6 +61,11 @@ def get_current_user_id(credentials: HTTPAuthorizationCredentials = Depends(secu
 class ChatResponse(BaseModel):
     response: str
 
+@app.get("/")
+async def root():
+    """Simple health check endpoint."""
+    return {"message": "Welcome to the Lightweight Book Chatbot API"}
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat_endpoint(req: ChatRequest, user_id: str = Depends(get_current_user_id)):
     """
