@@ -12,14 +12,17 @@ from logger import get_logger
 
 logger = get_logger("book_agent.main")
 
-# Initialize FastAPI App
+import os
+
+BASE_DIR = os.environ.get("BASE_DIR", "")
+
 app = FastAPI(
     title="Lightweight Book Chatbot API",
     description="A chatbot that can search books, internet, and check user books using LangGraph."
 )
 
 # Shared SQLite checkpointer memory
-conn = sqlite3.connect("memory.db", check_same_thread=False)
+conn = sqlite3.connect(os.path.join(BASE_DIR, "memory.db") if BASE_DIR else "memory.db", check_same_thread=False)
 memory = SqliteSaver(conn)
 
 # Compile the LangGraph application with memory

@@ -86,7 +86,9 @@ def open_library_search(query: str, max_results: int = 3) -> str:
         return f"Error querying Open Library API: {str(e)}"
 
 # --- Firebase Integration ---
-FIREBASE_CREDENTIALS_PATH = os.environ.get("FIREBASE_CREDENTIALS_PATH", "google-services.json")
+BASE_DIR = os.environ.get("BASE_DIR", "")
+default_creds_path = os.path.join(BASE_DIR, "google-services.json") if BASE_DIR else "google-services.json"
+FIREBASE_CREDENTIALS_PATH = os.environ.get("FIREBASE_CREDENTIALS_PATH", default_creds_path)
 
 def _get_firestore_client():
     if not firebase_admin._apps:

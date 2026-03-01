@@ -3,6 +3,7 @@ import os
 from datetime import datetime
 from typing import Optional
 from logger import get_logger
+BASE_DIR = os.environ.get("BASE_DIR", "")
 
 logger = get_logger("book_agent.key_manager")
 
@@ -10,7 +11,7 @@ class APIKeyManager:
     """Lightweight API Key manager for multiple services (Ollama, Gemini, Groq) with hourly rate-limit tracking."""
     
     # Store service-specific rate limits (requests per hour)
-    def __init__(self, keys_file="api_keys.json", max_uses_config=None):
+    def __init__(self, keys_file=os.path.join(BASE_DIR, "api_keys.json") if BASE_DIR else "api_keys.json", max_uses_config=None):
         self.keys_file = keys_file
         self.max_uses_config = max_uses_config or {
             "ollama": 108,      # ~120/hour with buffer
