@@ -17,18 +17,17 @@ logger = get_logger("book_agent.agent")
 class State(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     
-# Initialize LLM with fallback
-llm = get_llm()
-
 # Bind tools to specific agent nodes
 web_tools = [ollama_web_search]
 book_tools = [open_library_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local]
 
-# We bind the tools to the LLM. 
 # We'll use a single routing agent that decides which tool to call.
 # This keeps the graph lightweight rather than a heavy supervisor setup.
 all_tools = web_tools + book_tools
-llm_with_tools = llm.bind_tools(all_tools)
+
+# Initialize LLM with fallback
+# Tools must be bound BEFORE creating the fallback chain inside get_llm
+llm_with_tools = get_llm(tools=all_tools)
 
 # The lightweight System Prompt
 system_prompt = SystemMessage(content="""You are a helpful, lightweight book assistant.

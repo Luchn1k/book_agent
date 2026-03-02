@@ -5,8 +5,9 @@ from logger import get_logger
 
 logger = get_logger("book_agent.models")
 
-def get_llm():
-    """Returns a Chat model with Google GenAI as primary and Groq as fallback."""
+def get_llm(tools=None):
+    """Returns a Chat model with Google GenAI as primary and Groq as fallback.
+    If tools are provided, they are bound to both models before establishing the fallback chain."""
     gemini_key = key_manager.get_valid_key("gemini")
     groq_key = key_manager.get_valid_key("groq")
 
@@ -28,6 +29,10 @@ def get_llm():
         api_key=groq_key
     )
     
+    if tools:
+        primary_model = primary_model.bind_tools(tools)
+        fallback_model = fallback_model.bind_tools(tools)
+        
     # Langchain's robust fallback mechanism
     # If the primary model fails (rate limit, token error, auth error), it automatically hits Groq.
     robust_llm = primary_model.with_fallbacks([fallback_model])
