@@ -96,8 +96,18 @@ async def chat_endpoint(req: ChatRequest, user_id: str = Depends(get_current_use
             
         return ChatResponse(response=content)
     except Exception as e:
-        logger.error(f"Error processing chat request for thread {req.thread_id}: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        error_msg = str(e)
+        logger.error(f"Error processing chat request for thread {req.thread_id}: {error_msg}", exc_info=True)
+        
+        # Soft landing for rate limits and quota exhaustions
+        if "429" in error_msg or "RESOURCE_EXHAUSTED" in error_msg.upper() or "quota" in error_msg.lower() or "rate limit" in error_msg.lower():
+            soft_response = "I'm currently receiving too many requests and my AI provider's rate limit has been reached. Please try again in a minute!"
+        elif "No active Groq keys" in error_msg:
+            soft_response = "I'm temporarily offline because there are no active API keys available. The administrator must configure valid keys."
+        else:
+            soft_response = "I ran into an unexpected internal error while trying to process your request. Please try again later."
+            
+        return ChatResponse(response=soft_response)
 
 @app.get("/checkpoint/{thread_id}")
 async def get_checkpoint(thread_id: str):
