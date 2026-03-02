@@ -27,7 +27,7 @@ all_tools = web_tools + book_tools
 
 # Initialize LLM with fallback
 # Tools must be bound BEFORE creating the fallback chain inside get_llm
-llm_with_tools = get_llm(tools=all_tools)
+# removed - will be called per request
 
 # The lightweight System Prompt
 system_prompt = SystemMessage(content="""You are a helpful, lightweight book assistant.
@@ -42,7 +42,8 @@ def agent_node(state: State):
     """The main reasoning node that decides whether to answer directly or call a tool."""
     # Prepend the system prompt dynamically to the messages
     messages = [system_prompt] + state["messages"]
-    response = llm_with_tools.invoke(messages)
+    llm = get_llm(tools=all_tools)  # fresh key each request
+    response = llm.invoke(messages)
     return {"messages": [response]}
 
 def should_continue(state: State) -> Literal["tools", "__end__"]:
