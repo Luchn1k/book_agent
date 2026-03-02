@@ -7,7 +7,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, System
 
 from langgraph.prebuilt import ToolNode
 from models import get_llm
-from tools import ollama_web_search, open_library_search, get_user_books_from_firebase
+from tools import ollama_web_search, open_library_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local
 
 from logger import get_logger
 
@@ -22,7 +22,7 @@ llm = get_llm()
 
 # Bind tools to specific agent nodes
 web_tools = [ollama_web_search]
-book_tools = [open_library_search, get_user_books_from_firebase]
+book_tools = [open_library_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local]
 
 # We bind the tools to the LLM. 
 # We'll use a single routing agent that decides which tool to call.
