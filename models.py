@@ -1,4 +1,3 @@
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 from key_manager import key_manager
 from logger import get_logger
@@ -6,44 +5,40 @@ from logger import get_logger
 logger = get_logger("book_agent.models")
 
 def get_llm(tools=None):
-    """Returns a Chat model with Google GenAI as primary and Groq as fallback.
-    If tools are provided, they are bound to both models before establishing the custom fallback wrapper."""
-    gemini_key = key_manager.get_valid_key("gemini")
-    groq_key = key_manager.get_valid_key("groq")
+    """Returns a Chat model exclusively using Groq.
+    If multiple Groq keys are provided in the configuration, they are chained 
+    as fallbacks to each other to bypass rate-limits.
+    If tools are provided, they are bound to every model in the chain."""
+    
+    # We will grab all available groq keys by direct inspection of the key manager's state
+    # or by repeatedly requesting valid keys until exhausted (for a single request scope).
+    groq_keys_data = key_manager._keys_data.get("groq", {})
+    active_keys = [k for k, v in groq_keys_data.items() if v.get("active", True)]
+    
+    if not active_keys:
+        logger.error("No active Groq keys found! LLM initialization failed.")
+        raise ValueError("No active Groq keys available.")
 
-    # Initialize primary model
-    # Expects GOOGLE_API_KEY environment variable or passed explicitly
-    primary_model = ChatGoogleGenerativeAI(
-        model="gemini-2.5-flash",
-        temperature=0.2, # Low temp for factual responses
-        max_retries=1,
-        api_key=gemini_key
-    )
+    models = []
     
-    # Initialize fallback model
-    # Expects GROQ_API_KEY environment variable or passed explicitly
-    fallback_model = ChatGroq(
-        model_name="llama-3.3-70b-versatile",
-        temperature=0.2,
-        max_retries=2,
-        api_key=groq_key
-    )
-    
-    if tools:
-        primary_model = primary_model.bind_tools(tools)
-        fallback_model = fallback_model.bind_tools(tools)
+    # Build a list of model instances, one for each active key
+    for key in active_keys:
+        model = ChatGroq(
+            model_name="llama-3.3-70b-versatile",
+            temperature=0.2, # Low temp for factual responses
+            max_retries=1,   # Keep low so it falls back quickly to the next key
+            api_key=key
+        )
+        if tools:
+            model = model.bind_tools(tools)
+        models.append(model)
         
-    class FallbackLLM:
-        def __init__(self, primary, fallback):
-            self.primary = primary
-            self.fallback = fallback
-
-        def invoke(self, messages, *args, **kwargs):
-            try:
-                return self.primary.invoke(messages, *args, **kwargs)
-            except Exception as e:
-                logger.warning(f"Primary model failed with error: {str(e)}. Attempting explicit Groq fallback...")
-                return self.fallback.invoke(messages, *args, **kwargs)
-
-    robust_llm = FallbackLLM(primary_model, fallback_model)
+    # Set the first model as the primary
+    robust_llm = models[0]
+    
+    # If there are multiple keys, chain the rest as fallbacks
+    # so if one hits a rate limit, it seamlessly uses the next key.
+    if len(models) > 1:
+        robust_llm = robust_llm.with_fallbacks(models[1:])
+        
     return robust_llm
