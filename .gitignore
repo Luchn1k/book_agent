@@ -1,57 +1,57 @@
-# Python
-__pycache__/
-*.py[cod]
 *$py.class
-*.so
-.Python
+android_implementation.md
+# API Keys and Secrets
+api_keys.json
+app.log
 build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
-
-# Environment
-.env
-.venv
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
-
-# SQLite Databases
-*.sqlite
-*.sqlite3
+.cache/
+check_db.py
 *.db
 *.db-shm
 *.db-wal
-
-# API Keys and Secrets
-google-services.json
-api_keys.json
-
-# Logs
-*.log
-
-# Local/Temp scripts
-mint_token.py
-check_db.py
+develop-eggs/
+dist/
+downloads/
+*.egg
+*.egg-info/
+.eggs/
+eggs/
+.env
+env/
+ENV/
+env.bak/
+# Environment
 get_token.py
-temp_check_users.py
-
-android_implementation.md
-
-
+google-services.json
+.installed.cfg
+lib/
+lib64/
+.local/
+# Local/Temp scripts
+*.log
+# Logs
+MANIFEST
+memory.db
+mint_token.py
+parts/
+__pycache__/
+*.py[cod]
+# Python
+.Python
+.pythonlibs/
 .replit
+replit.nix
+# Replit specific
+sdist/
+share/python-wheels/
+*.so
+*.sqlite
+*.sqlite3
+# SQLite Databases
+temp_check_users.py
+.upm/
+var/
+.venv
+venv/
+venv.bak/
+wheels/
