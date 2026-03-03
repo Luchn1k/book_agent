@@ -149,8 +149,6 @@ def _clean_book_data(doc) -> Dict[str, Any]:
         book_data['id'] = doc.id
     return book_data
 
-from langchain_core.runnables import RunnableConfig
-
 @tool
 def get_user_books_from_firebase(config: RunnableConfig) -> str:
     """Useful to find out the names of ALL books the current user has in their library. 
