@@ -126,7 +126,7 @@ async def chat_endpoint(req: ChatRequest, user_id: str = Depends(get_current_use
         return ChatResponse(response=soft_response)
 
 @app.get("/checkpoint/{thread_id}")
-async def get_checkpoint(thread_id: str):
+async def get_checkpoint(thread_id: str, user_id: str = Depends(get_current_user_id)):
     """
     Endpoint to inspect the raw checkpoint memory of a thread. 
     Useful for cURL debugging.
