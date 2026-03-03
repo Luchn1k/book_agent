@@ -150,6 +150,36 @@ async def get_checkpoint(thread_id: str, user_id: str = Depends(get_current_user
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.get("/history/{thread_id}")
+async def get_chat_history(thread_id: str, user_id: str = Depends(get_current_user_id)):
+    """
+    Endpoint to retrieve the formatted chat history from the checkpointer.
+    """
+    config = {"configurable": {"thread_id": thread_id}}
+    try:
+        # Use LangGraph's built-in get_state to retrieve the checkpointed state
+        state = agent_app.get_state(config)
+        
+        if not state or not state.values:
+            return {"thread_id": thread_id, "messages": []}
+            
+        messages = state.values.get("messages", [])
+        
+        # Format the messages for the frontend/API consumer
+        history = []
+        for msg in messages:
+            # Handle standard LangChain message objects
+            msg_type = msg.type if hasattr(msg, "type") else type(msg).__name__
+            history.append({
+                "role": msg_type,
+                "content": msg.content
+            })
+            
+        return {"thread_id": thread_id, "messages": history}
+    except Exception as e:
+        logger.error(f"Error retrieving history for thread {thread_id}: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve chat history")
+
 if __name__ == "__main__":
     import uvicorn
     # Lightweight server running on 8000
