@@ -38,11 +38,36 @@ Before answering, analyze the tool results completely. Do not contradict yoursel
 Always format your responses in rich Markdown (e.g., use bolding, bullet points, and headers).
 Always answer concisely and accurately.""")
 
-def agent_node(state: State):
+def trim_messages_middleware(state: State):
+    """Middleware node to automatically truncate thread history 
+    and prevent memory token bloat before the LLM sees it."""
+    
+    recent_messages = state["messages"][-6:] 
+    
+    # Safely drop orphaned tool results that might start the slice
+    while recent_messages and recent_messages[0].type == "tool":
+        recent_messages.pop(0)
+        
+    # Overwrite the state messages array with the trimmed version
+    return {"messages": recent_messages}
+
+import datetime
+from langchain_core.runnables import RunnableConfig
+
+def agent_node(state: State, config: RunnableConfig):
     """The main reasoning node that decides whether to answer directly or call a tool."""
-    # Prepend the system prompt dynamically to the messages
-    messages = [system_prompt] + state["messages"]
-    llm = get_llm(tools=all_tools)  # fresh key each request
+    
+    # Calculate the exact current time at runtime
+    current_time = datetime.datetime.now().strftime("%B %d, %Y %I:%M %p")
+    dynamic_prompt = SystemMessage(content=system_prompt.content + f"\\n\\nThe current date and time is: {current_time}.")
+    
+    # Prepend the system prompt dynamically
+    messages = [dynamic_prompt] + state["messages"]
+    
+    configurable = config.get("configurable", {})
+    cerebras_key = configurable.get("cerebras_key")
+    
+    llm = get_llm(tools=all_tools, api_key_override=cerebras_key)  # fresh key each request
     response = llm.invoke(messages)
     return {"messages": [response]}
 
@@ -60,14 +85,18 @@ tool_node = ToolNode(all_tools)
 # Build Graph
 builder = StateGraph(State)
 
+# Add Nodes
+builder.add_node("middleware", trim_messages_middleware)
 builder.add_node("agent", agent_node)
 builder.add_node("tools", tool_node)
 
-builder.add_edge(START, "agent")
+# Add Edges
+builder.add_edge(START, "middleware")
+builder.add_edge("middleware", "agent")
 
 builder.add_conditional_edges("agent", should_continue)
 
-builder.add_edge("tools", "agent")
+builder.add_edge("tools", "middleware")
 
 # We don't compile with a checkpointer yet because we need to inject the SQLiteSaver at runtime from FastAPI
 # We will expose a builder function

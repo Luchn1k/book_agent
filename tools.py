@@ -1,30 +1,26 @@
 import json
 import urllib.request
 import os
-import firebase_admin
-from firebase_admin import credentials, firestore
+import os
 from typing import List, Dict, Any
 from langchain_core.tools import tool
+from langchain_core.runnables import RunnableConfig
 
-from key_manager import key_manager
 from logger import get_logger
 
 logger = get_logger("book_agent.tools")
 
-try:
-    from ollama import Client as OllamaClient
-except ImportError:
-    OllamaClient = None
-
-
 @tool
-def ollama_web_search(query: str) -> str:
+def ollama_web_search(query: str, config: RunnableConfig) -> str:
     """Useful to search the internet for book reviews, current events, or general information using Ollama Search."""
     logger.info(f"Tool Call: ollama_web_search(query='{query}')")
-    api_key = key_manager.get_valid_key("ollama")
+    
+    configurable = config.get("configurable", {})
+    api_key = configurable.get("ollama_key")
+    
     if not api_key:
         logger.error("Failed to get valid key for Ollama")
-        return "Error: No valid Ollama API keys available or rate limit reached."
+        return "Error: No valid Ollama API key provided in the request payload."
     
     try:
         url = "https://ollama.com/api/web_search"
@@ -52,11 +48,9 @@ def ollama_web_search(query: str) -> str:
             
     except Exception as e:
         logger.error(f"Error executing Ollama web search: {str(e)}", exc_info=True)
-        # Mark key as failed if it's an unauthorized error
-        if "401" in str(e) or "403" in str(e) or "Authorization" in str(e):
-            logger.warning(f"Marking Ollama key as failed due to auth error: {e}")
-            key_manager.mark_key_failed("ollama", api_key)
         return f"Error executing Ollama web search: {str(e)}"
+
+
 
 @tool
 def open_library_search(query: str, max_results: int = 3) -> str:
@@ -102,6 +96,18 @@ def _get_firestore_client():
             return None
     return firestore.client()
 
+def _clean_book_data(doc) -> Dict[str, Any]:
+    """Helper function to convert a Firestore document to a dictionary 
+    while dropping heavy text fields to save token space."""
+    book_data = doc.to_dict()
+    # Exclude description and imageUrl to save tokens
+    book_data.pop('description', None)
+    book_data.pop('imageUrl', None)
+    # Ensure document ID is kept if 'id' wasn't natively set
+    if 'id' not in book_data:
+        book_data['id'] = doc.id
+    return book_data
+
 from langchain_core.runnables import RunnableConfig
 
 @tool
@@ -121,8 +127,6 @@ def get_user_books_from_firebase(config: RunnableConfig) -> str:
         return "Error: Firebase is not configured. Please supply the firebase_credentials.json file in the root directory."
         
     try:
-        from google.cloud.firestore_v1.base_query import FieldFilter
-        
         # Based on the user's database structure: users/{user_id}/books
         query = db.collection('users').document(user_id).collection('books')
             
@@ -170,24 +174,10 @@ def get_user_book_details_from_firebase(config: RunnableConfig, limit: int = 10,
         return "Error: Firebase is not configured. Please supply the firebase_credentials.json file in the root directory."
         
     try:
-        from google.cloud.firestore_v1.base_query import FieldFilter
         query = db.collection('users').document(user_id).collection('books')
-        
         docs = query.stream()
         
-        books_list = []
-        for doc in docs:
-            book_data = doc.to_dict()
-
-            # Exclude description and imageUrl to save tokens
-            book_data.pop('description', None)
-            book_data.pop('imageUrl', None)
-            
-            # Keep document ID just in case
-            if 'id' not in book_data:
-                book_data['id'] = doc.id
-                
-            books_list.append(book_data)
+        books_list = [_clean_book_data(doc) for doc in docs]
             
         # Paginate results
         total_books = len(books_list)
@@ -196,14 +186,13 @@ def get_user_book_details_from_firebase(config: RunnableConfig, limit: int = 10,
         if not paginated_books:
             return f"No book details found matching criteria (Total matched: {total_books}, Offset: {offset})."
             
-        import json
         return json.dumps({
             "total_matches": total_books,
             "returned_count": len(paginated_books),
             "offset": offset,
             "limit": limit,
             "books": paginated_books
-        }, indent=2)
+        })
         
     except Exception as e:
         logger.error(f"Error querying Firebase for details: {str(e)}", exc_info=True)
@@ -228,9 +217,7 @@ def search_user_books_local(config: RunnableConfig, keywords: str, limit: int = 
         return "Error: Firebase is not configured. Please supply the firebase_credentials.json file in the root directory."
         
     try:
-        from google.cloud.firestore_v1.base_query import FieldFilter
         query = db.collection('users').document(user_id).collection('books')
-        
         docs = query.stream()
         
         # Split keywords
@@ -252,15 +239,7 @@ def search_user_books_local(config: RunnableConfig, keywords: str, limit: int = 
             matches = any(term in searchable_text for term in search_terms)
             
             if matches:
-                # Exclude description and imageUrl to save tokens
-                book_data.pop('description', None)
-                book_data.pop('imageUrl', None)
-                
-                # Keep document ID just in case
-                if 'id' not in book_data:
-                    book_data['id'] = doc.id
-                    
-                books_list.append(book_data)
+                books_list.append(_clean_book_data(doc))
                 
         # Paginate results
         total_books = len(books_list)
@@ -269,7 +248,6 @@ def search_user_books_local(config: RunnableConfig, keywords: str, limit: int = 
         if not paginated_books:
             return f"No books found matching criteria '{keywords}' (Total matched: {total_books}, Offset: {offset})."
             
-        import json
         return json.dumps({
             "total_matches": total_books,
             "returned_count": len(paginated_books),

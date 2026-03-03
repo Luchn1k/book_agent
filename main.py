@@ -3,6 +3,7 @@ import json
 from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
+import firebase_admin
 from firebase_admin import auth
 from langgraph.checkpoint.sqlite import SqliteSaver
 from agent import compile_graph
@@ -32,6 +33,8 @@ agent_app = compile_graph(memory)
 class ChatRequest(BaseModel):
     thread_id: str
     message: str
+    cerebras_key: str
+    ollama_key: str
 
 security = HTTPBearer()
 
@@ -39,9 +42,15 @@ def get_current_user_id(credentials: HTTPAuthorizationCredentials = Depends(secu
     """Verifies the Firebase ID Token from the Authorization header and returns the user UID."""
     token = credentials.credentials
     try:
-        # Trigger lazy initialization of Firebase Admin SDK if not already started
-        from tools import _get_firestore_client
-        _get_firestore_client()
+        if not firebase_admin._apps:
+            from firebase_admin import credentials
+            creds_path = os.path.join(BASE_DIR, "google-services.json") if BASE_DIR else "google-services.json"
+            if os.path.exists(creds_path):
+                cred = credentials.Certificate(creds_path)
+                firebase_admin.initialize_app(cred)
+            else:
+                logger.error("Firebase credentials not found! Cannot verify auth tokens.")
+                raise Exception("Missing google-services.json")
         
         # Verify the cryptographic validity of the token with Firebase
         decoded_token = auth.verify_id_token(token)
@@ -73,8 +82,15 @@ async def chat_endpoint(req: ChatRequest, user_id: str = Depends(get_current_use
     Requires a valid Firebase ID token in the "Authorization: Bearer <token>" header.
     Provide a `thread_id` (used by memory checkpointer), and a `message`.
     """
-    # Create the config with the thread_id for conversation memory
-    config = {"configurable": {"thread_id": req.thread_id, "user_id": user_id}}
+    # Create the config with the thread_id for conversation memory, and dynamically inject API keys
+    config = {
+        "configurable": {
+            "thread_id": req.thread_id, 
+            "user_id": user_id,
+            "cerebras_key": req.cerebras_key,
+            "ollama_key": req.ollama_key
+        }
+    }
     
     # Initialize state with the new message
     state = {"messages": [("user", req.message)]}
