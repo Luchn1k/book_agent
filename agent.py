@@ -71,7 +71,7 @@ def agent_node(state: State, config: RunnableConfig):
     llm = get_llm(tools=all_tools, api_key_override=cerebras_key)  # fresh key each request
     
     # Use exponential backoff retry for LLM invocation
-    response = exponential_backoff_retry(llm.invoke, None, messages)
+    response = exponential_backoff_retry(lambda: llm.invoke(messages))
     return {"messages": [response]}
 
 def should_continue(state: State) -> Literal["tools", "__end__"]:

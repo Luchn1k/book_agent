@@ -65,11 +65,12 @@ def get_current_user_id(credentials: HTTPAuthorizationCredentials = Depends(secu
     """Verifies the Firebase ID Token from the Authorization header and returns the user UID."""
     token = credentials.credentials
     try:
+        # Check if Firebase is already initialized, if not initialize it
         if not firebase_admin._apps:
-            from firebase_admin import credentials
+            from firebase_admin import credentials as firebase_credentials
             creds_path = os.path.join(BASE_DIR, "google-services.json") if BASE_DIR else "google-services.json"
             if os.path.exists(creds_path):
-                cred = credentials.Certificate(creds_path)
+                cred = firebase_credentials.Certificate(creds_path)
                 firebase_admin.initialize_app(cred)
             else:
                 logger.error("Firebase credentials not found! Cannot verify auth tokens.")
@@ -127,7 +128,8 @@ async def generate_final_title_task(thread_id: str):
         )
         
         # Use exponential backoff retry for title generation
-        response = exponential_backoff_retry(llm.invoke, [HumanMessage(content=combined_prompt)])
+        messages = [HumanMessage(content=combined_prompt)]
+        response = exponential_backoff_retry(lambda: llm.invoke(messages))
         new_title = str(response.content).replace('"', '').replace("'", "").strip()
         
         cursor.execute("UPDATE threads SET title = ? WHERE thread_id = ?", (new_title, thread_id))
