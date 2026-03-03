@@ -5,24 +5,23 @@ import time
 from typing import List, Dict, Any
 from langchain_core.tools import tool
 from langchain_core.runnables import RunnableConfig
-import firebase_admin
-from firebase_admin import credentials, firestore
+from firebase_init import get_firestore_client
 
 from logger import get_logger
 
 logger = get_logger("book_agent.tools")
 
 def get_max_retries():
-    """Get max retries from environment variable, default to 3"""
+    """Get max retries from environment variable, default to 5"""
     try:
-        return int(os.environ.get("MAX_RETRIES", "3"))
+        return int(os.environ.get("MAX_RETRIES", "5"))
     except ValueError:
-        return 3
+        return 5
 
 def exponential_backoff_retry(func, *args, **kwargs):
     """
     Retry a function with exponential backoff.
-    Delays: 1s, 3s, 9s, 27s, etc. (3^n pattern)
+    Delays: 2s, 6s, 18s, 54s, 162s (3^n * 2 pattern)
     """
     max_retries = get_max_retries()
     
@@ -35,7 +34,7 @@ def exponential_backoff_retry(func, *args, **kwargs):
             is_retryable = any(x in error_str.lower() for x in ['429', 'rate limit', 'too many requests', 'queue_exceeded', 'resource_exhausted', 'timeout', 'connection'])
             
             if is_retryable and attempt < max_retries - 1:
-                delay = 3 ** attempt  # 1, 3, 9, 27, 81...
+                delay = (3 ** attempt) * 2  # 2, 6, 18, 54, 162...
                 logger.warning(f"Retryable error (attempt {attempt + 1}/{max_retries}). Retrying in {delay}s... Error: {error_str}")
                 time.sleep(delay)
             else:
@@ -123,19 +122,6 @@ def open_library_search(query: str, max_results: int = 3) -> str:
         return f"Error querying Open Library API: {str(e)}"
 
 # --- Firebase Integration ---
-BASE_DIR = os.environ.get("BASE_DIR", "")
-default_creds_path = os.path.join(BASE_DIR, "google-services.json") if BASE_DIR else "google-services.json"
-FIREBASE_CREDENTIALS_PATH = os.environ.get("FIREBASE_CREDENTIALS_PATH", default_creds_path)
-
-def _get_firestore_client():
-    if not firebase_admin._apps:
-        if os.path.exists(FIREBASE_CREDENTIALS_PATH):
-            cred = credentials.Certificate(FIREBASE_CREDENTIALS_PATH)
-            firebase_admin.initialize_app(cred)
-        else:
-            logger.warning(f"Firebase credentials not found at {FIREBASE_CREDENTIALS_PATH}. Firebase tool will fail.")
-            return None
-    return firestore.client()
 
 def _clean_book_data(doc) -> Dict[str, Any]:
     """Helper function to convert a Firestore document to a dictionary 
@@ -161,7 +147,7 @@ def get_user_books_from_firebase(config: RunnableConfig) -> str:
     if not user_id:
         return "Error: user_id is missing from the conversational context."
         
-    db = _get_firestore_client()
+    db = get_firestore_client()
     if not db:
         return "Error: Firebase is not configured. Please supply the firebase_credentials.json file in the root directory."
         
@@ -208,7 +194,7 @@ def get_user_book_details_from_firebase(config: RunnableConfig, limit: int = 10,
     if not user_id:
         return "Error: user_id is missing from the conversational context."
         
-    db = _get_firestore_client()
+    db = get_firestore_client()
     if not db:
         return "Error: Firebase is not configured. Please supply the firebase_credentials.json file in the root directory."
         
@@ -251,7 +237,7 @@ def search_user_books_local(config: RunnableConfig, keywords: str, limit: int = 
     if not user_id:
         return "Error: user_id is missing from the conversational context."
         
-    db = _get_firestore_client()
+    db = get_firestore_client()
     if not db:
         return "Error: Firebase is not configured. Please supply the firebase_credentials.json file in the root directory."
         

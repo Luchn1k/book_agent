@@ -6,16 +6,16 @@ from logger import get_logger
 logger = get_logger("book_agent.models")
 
 def get_max_retries():
-    """Get max retries from environment variable, default to 3"""
+    """Get max retries from environment variable, default to 5"""
     try:
-        return int(os.environ.get("MAX_RETRIES", "3"))
+        return int(os.environ.get("MAX_RETRIES", "5"))
     except ValueError:
-        return 3
+        return 5
 
 def exponential_backoff_retry(func, max_retries=None, *args, **kwargs):
     """
     Retry a function with exponential backoff.
-    Delays: 1s, 3s, 9s, 27s, etc. (3^n pattern)
+    Delays: 2s, 6s, 18s, 54s, 162s (3^n * 2 pattern)
     """
     if max_retries is None:
         max_retries = get_max_retries()
@@ -29,7 +29,7 @@ def exponential_backoff_retry(func, max_retries=None, *args, **kwargs):
             is_rate_limit = any(x in error_str.lower() for x in ['429', 'rate limit', 'too many requests', 'queue_exceeded', 'resource_exhausted'])
             
             if is_rate_limit and attempt < max_retries - 1:
-                delay = 3 ** attempt  # 1, 3, 9, 27, 81...
+                delay = (3 ** attempt) * 2  # 2, 6, 18, 54, 162...
                 logger.warning(f"Rate limit hit (attempt {attempt + 1}/{max_retries}). Retrying in {delay}s... Error: {error_str}")
                 time.sleep(delay)
             else:

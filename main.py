@@ -3,11 +3,10 @@ import json
 from fastapi import FastAPI, HTTPException, Depends, status, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
-import firebase_admin
-from firebase_admin import auth
 from langgraph.checkpoint.sqlite import SqliteSaver
 from agent import compile_graph
 from langchain_core.messages import HumanMessage, AIMessage
+from firebase_init import get_auth, initialize_firebase
 
 from logger import get_logger
 
@@ -16,6 +15,9 @@ logger = get_logger("book_agent.main")
 import os
 
 BASE_DIR = os.environ.get("BASE_DIR", "")
+
+# Initialize Firebase once at startup
+initialize_firebase()
 
 app = FastAPI(
     title="Lightweight Book Chatbot API",
@@ -65,16 +67,10 @@ def get_current_user_id(credentials: HTTPAuthorizationCredentials = Depends(secu
     """Verifies the Firebase ID Token from the Authorization header and returns the user UID."""
     token = credentials.credentials
     try:
-        # Check if Firebase is already initialized, if not initialize it
-        if not firebase_admin._apps:
-            from firebase_admin import credentials as firebase_credentials
-            creds_path = os.path.join(BASE_DIR, "google-services.json") if BASE_DIR else "google-services.json"
-            if os.path.exists(creds_path):
-                cred = firebase_credentials.Certificate(creds_path)
-                firebase_admin.initialize_app(cred)
-            else:
-                logger.error("Firebase credentials not found! Cannot verify auth tokens.")
-                raise Exception("Missing google-services.json")
+        auth = get_auth()
+        if not auth:
+            logger.error("Firebase not initialized! Cannot verify auth tokens.")
+            raise Exception("Firebase authentication not available")
         
         # Verify the cryptographic validity of the token with Firebase
         decoded_token = auth.verify_id_token(token)
@@ -123,7 +119,7 @@ async def generate_final_title_task(thread_id: str):
         combined_prompt = f"Generate a very short, concise title (maximum 6 words) for this conversation. Respond ONLY with the title string without quotes analize the full query before generating the title.\n\nConversation:\n{history_text}"
         
         llm = ChatGoogleGenerativeAI(
-            model="gemma-2-9b-it",
+            model="gemma-3-27b-it",
             temperature=0.2
         )
         
