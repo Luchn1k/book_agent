@@ -24,6 +24,29 @@ app = FastAPI(
 
 # Shared SQLite checkpointer memory
 conn = sqlite3.connect(os.path.join(BASE_DIR, "memory.db") if BASE_DIR else "memory.db", check_same_thread=False)
+
+# Initialize manual tracking tables
+_cursor = conn.cursor()
+_cursor.execute('''
+    CREATE TABLE IF NOT EXISTS threads (
+        thread_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        title TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+''')
+_cursor.execute('''
+    CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        thread_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(thread_id) REFERENCES threads(thread_id)
+    )
+''')
+conn.commit()
+
 memory = SqliteSaver(conn)
 
 # Compile the LangGraph application with memory
@@ -95,6 +118,15 @@ async def chat_endpoint(req: ChatRequest, user_id: str = Depends(get_current_use
     # Initialize state with the new message
     state = {"messages": [("user", req.message)]}
     
+    # Save user message manually
+    try:
+        cursor = conn.cursor()
+        cursor.execute("INSERT OR IGNORE INTO threads (thread_id, user_id) VALUES (?, ?)", (req.thread_id, user_id))
+        cursor.execute("INSERT INTO messages (thread_id, role, content) VALUES (?, 'user', ?)", (req.thread_id, req.message))
+        conn.commit()
+    except Exception as e:
+        logger.error(f"Failed to log user message: {e}")
+        
     try:
         # Run the agent graph
         result = agent_app.invoke(state, config=config)
@@ -109,6 +141,14 @@ async def chat_endpoint(req: ChatRequest, user_id: str = Depends(get_current_use
             content = "\\n".join(block.get("text", "") for block in content if isinstance(block, dict) and "text" in block)
         elif not isinstance(content, str):
             content = str(content)
+            
+        # Save AI message manually
+        try:
+            cursor = conn.cursor()
+            cursor.execute("INSERT INTO messages (thread_id, role, content) VALUES (?, 'ai', ?)", (req.thread_id, content))
+            conn.commit()
+        except Exception as e:
+            logger.error(f"Failed to log AI message: {e}")
             
         return ChatResponse(response=content)
     except Exception as e:
@@ -150,32 +190,56 @@ async def get_checkpoint(thread_id: str, user_id: str = Depends(get_current_user
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.get("/threads")
+async def get_threads(user_id: str = Depends(get_current_user_id)):
+    """
+    Endpoint to retrieve active conversation threads for the authenticated user.
+    """
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT thread_id, title, created_at FROM threads WHERE user_id = ? ORDER BY created_at DESC", (user_id,))
+        rows = cursor.fetchall()
+        
+        threads = []
+        for row in rows:
+            threads.append({
+                "thread_id": row[0],
+                "title": row[1],
+                "created_at": row[2]
+            })
+            
+        return {"threads": threads}
+    except Exception as e:
+        logger.error(f"Error retrieving threads for user {user_id}: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve threads")
+
 @app.get("/history/{thread_id}")
 async def get_chat_history(thread_id: str, user_id: str = Depends(get_current_user_id)):
     """
-    Endpoint to retrieve the formatted chat history from the checkpointer.
+    Endpoint to retrieve the formatted chat history from the custom tracking table.
     """
-    config = {"configurable": {"thread_id": thread_id}}
     try:
-        # Use LangGraph's built-in get_state to retrieve the checkpointed state
-        state = agent_app.get_state(config)
-        
-        if not state or not state.values:
-            return {"thread_id": thread_id, "messages": []}
+        cursor = conn.cursor()
+        # Ensure the thread belongs to the authenticated user
+        cursor.execute("SELECT user_id FROM threads WHERE thread_id = ?", (thread_id,))
+        row = cursor.fetchone()
+        if not row or row[0] != user_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found or access denied.")
             
-        messages = state.values.get("messages", [])
+        # Fetch the messages
+        cursor.execute("SELECT role, content FROM messages WHERE thread_id = ? ORDER BY created_at ASC", (thread_id,))
+        rows = cursor.fetchall()
         
-        # Format the messages for the frontend/API consumer
         history = []
-        for msg in messages:
-            # Handle standard LangChain message objects
-            msg_type = msg.type if hasattr(msg, "type") else type(msg).__name__
+        for msg_row in rows:
             history.append({
-                "role": msg_type,
-                "content": msg.content
+                "role": msg_row[0],
+                "content": msg_row[1]
             })
             
         return {"thread_id": thread_id, "messages": history}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error retrieving history for thread {thread_id}: {str(e)}")
         raise HTTPException(status_code=500, detail="Failed to retrieve chat history")
