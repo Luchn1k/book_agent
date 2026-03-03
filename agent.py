@@ -53,6 +53,7 @@ def trim_messages_middleware(state: State):
 
 import datetime
 from langchain_core.runnables import RunnableConfig
+from models import exponential_backoff_retry
 
 def agent_node(state: State, config: RunnableConfig):
     """The main reasoning node that decides whether to answer directly or call a tool."""
@@ -68,7 +69,9 @@ def agent_node(state: State, config: RunnableConfig):
     cerebras_key = configurable.get("cerebras_key")
     
     llm = get_llm(tools=all_tools, api_key_override=cerebras_key)  # fresh key each request
-    response = llm.invoke(messages)
+    
+    # Use exponential backoff retry for LLM invocation
+    response = exponential_backoff_retry(llm.invoke, None, messages)
     return {"messages": [response]}
 
 def should_continue(state: State) -> Literal["tools", "__end__"]:

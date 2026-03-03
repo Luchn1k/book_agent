@@ -1,8 +1,40 @@
 import os
+import time
 from langchain_cerebras import ChatCerebras
 from logger import get_logger
 
 logger = get_logger("book_agent.models")
+
+def get_max_retries():
+    """Get max retries from environment variable, default to 3"""
+    try:
+        return int(os.environ.get("MAX_RETRIES", "3"))
+    except ValueError:
+        return 3
+
+def exponential_backoff_retry(func, max_retries=None, *args, **kwargs):
+    """
+    Retry a function with exponential backoff.
+    Delays: 1s, 3s, 9s, 27s, etc. (3^n pattern)
+    """
+    if max_retries is None:
+        max_retries = get_max_retries()
+    
+    for attempt in range(max_retries):
+        try:
+            return func(*args, **kwargs)
+        except Exception as e:
+            error_str = str(e)
+            # Check if it's a rate limit or queue error
+            is_rate_limit = any(x in error_str.lower() for x in ['429', 'rate limit', 'too many requests', 'queue_exceeded', 'resource_exhausted'])
+            
+            if is_rate_limit and attempt < max_retries - 1:
+                delay = 3 ** attempt  # 1, 3, 9, 27, 81...
+                logger.warning(f"Rate limit hit (attempt {attempt + 1}/{max_retries}). Retrying in {delay}s... Error: {error_str}")
+                time.sleep(delay)
+            else:
+                # Not a rate limit error or last attempt, raise it
+                raise
 
 def get_llm(tools=None, api_key_override: str = None):
     """Returns a Chat model exclusively using Cerebras via the provided API key.
@@ -13,10 +45,12 @@ def get_llm(tools=None, api_key_override: str = None):
         logger.error("No CEREBRAS_API_KEY provided in request payload.")
         raise ValueError("No CEREBRAS_API_KEY provided in request payload.")
 
+    max_retries = get_max_retries()
+    
     model = ChatCerebras(
         model="gpt-oss-120b", # Cerebras hosts Llama 3.1 8B and 70B
         temperature=0.2, # Low temp for factual responses
-        max_retries=1,
+        max_retries=max_retries,
         api_key=api_key
     )
     

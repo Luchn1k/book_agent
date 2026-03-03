@@ -1,14 +1,46 @@
 import json
 import urllib.request
 import os
-import os
+import time
 from typing import List, Dict, Any
 from langchain_core.tools import tool
 from langchain_core.runnables import RunnableConfig
+import firebase_admin
+from firebase_admin import credentials, firestore
 
 from logger import get_logger
 
 logger = get_logger("book_agent.tools")
+
+def get_max_retries():
+    """Get max retries from environment variable, default to 3"""
+    try:
+        return int(os.environ.get("MAX_RETRIES", "3"))
+    except ValueError:
+        return 3
+
+def exponential_backoff_retry(func, *args, **kwargs):
+    """
+    Retry a function with exponential backoff.
+    Delays: 1s, 3s, 9s, 27s, etc. (3^n pattern)
+    """
+    max_retries = get_max_retries()
+    
+    for attempt in range(max_retries):
+        try:
+            return func(*args, **kwargs)
+        except Exception as e:
+            error_str = str(e)
+            # Check if it's a rate limit or network error
+            is_retryable = any(x in error_str.lower() for x in ['429', 'rate limit', 'too many requests', 'queue_exceeded', 'resource_exhausted', 'timeout', 'connection'])
+            
+            if is_retryable and attempt < max_retries - 1:
+                delay = 3 ** attempt  # 1, 3, 9, 27, 81...
+                logger.warning(f"Retryable error (attempt {attempt + 1}/{max_retries}). Retrying in {delay}s... Error: {error_str}")
+                time.sleep(delay)
+            else:
+                # Not a retryable error or last attempt, raise it
+                raise
 
 @tool
 def ollama_web_search(query: str, config: RunnableConfig) -> str:
@@ -22,7 +54,7 @@ def ollama_web_search(query: str, config: RunnableConfig) -> str:
         logger.error("Failed to get valid key for Ollama")
         return "Error: No valid Ollama API key provided in the request payload."
     
-    try:
+    def _make_request():
         url = "https://ollama.com/api/web_search"
         data = json.dumps({"query": query}).encode("utf-8")
         req = urllib.request.Request(url, data=data, method="POST")
@@ -30,8 +62,12 @@ def ollama_web_search(query: str, config: RunnableConfig) -> str:
         req.add_header("Content-Type", "application/json")
         req.add_header("User-Agent", "BookAgent/1.0 (contact@example.com)")
         
-        with urllib.request.urlopen(req) as response:
+        with urllib.request.urlopen(req, timeout=30) as response:
             response_data = json.loads(response.read().decode())
+        return response_data
+    
+    try:
+        response_data = exponential_backoff_retry(_make_request)
             
         results = response_data.get("results", [])
         if not results:
@@ -57,12 +93,17 @@ def open_library_search(query: str, max_results: int = 3) -> str:
     """Useful to search for books by title, author, or keyword using the Open Library API."""
     logger.info(f"Tool Call: open_library_search(query='{query}', max_results={max_results})")
     url = f"https://openlibrary.org/search.json?q={urllib.parse.quote(query)}&limit={max_results}"
-    try:
+    
+    def _make_request():
         req = urllib.request.Request(url)
         req.add_header('User-Agent', 'BookAgent/1.0 (contact@example.com)')
         
-        with urllib.request.urlopen(req) as response:
+        with urllib.request.urlopen(req, timeout=30) as response:
             data = json.loads(response.read().decode())
+        return data
+    
+    try:
+        data = exponential_backoff_retry(_make_request)
             
         items = data.get("docs", [])
         if not items:

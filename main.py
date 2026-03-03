@@ -1,6 +1,6 @@
 import sqlite3
 import json
-from fastapi import FastAPI, HTTPException, Depends, status
+from fastapi import FastAPI, HTTPException, Depends, status, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 import firebase_admin
@@ -98,8 +98,45 @@ async def root():
     """Simple health check endpoint."""
     return {"message": "Welcome to the Lightweight Book Chatbot API"}
 
+async def generate_final_title_task(thread_id: str):
+    """Generates the final short title based on the first two messages using Gemini."""
+    try:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        from langchain_core.messages import HumanMessage
+        from models import exponential_backoff_retry
+        
+        cursor = conn.cursor()
+        cursor.execute("SELECT role, content FROM messages WHERE thread_id = ? ORDER BY created_at ASC LIMIT 4", (thread_id,))
+        rows = cursor.fetchall()
+        
+        msg_history = []
+        for r, c in rows:
+            if r == "user":
+                msg_history.append(f"User: {c}")
+            else:
+                msg_history.append(f"AI: {c}")
+                
+        history_text = "\n".join(msg_history)
+        
+        # Gemma models don't support system messages, so we combine the instruction with the user message
+        combined_prompt = f"Generate a very short, concise title (maximum 6 words) for this conversation. Respond ONLY with the title string without quotes analize the full query before generating the title.\n\nConversation:\n{history_text}"
+        
+        llm = ChatGoogleGenerativeAI(
+            model="gemma-2-9b-it",
+            temperature=0.2
+        )
+        
+        # Use exponential backoff retry for title generation
+        response = exponential_backoff_retry(llm.invoke, [HumanMessage(content=combined_prompt)])
+        new_title = str(response.content).replace('"', '').replace("'", "").strip()
+        
+        cursor.execute("UPDATE threads SET title = ? WHERE thread_id = ?", (new_title, thread_id))
+        conn.commit()
+    except Exception as e:
+        logger.error(f"Failed to generate final title for thread {thread_id}: {e}")
+
 @app.post("/chat", response_model=ChatResponse)
-async def chat_endpoint(req: ChatRequest, user_id: str = Depends(get_current_user_id)):
+async def chat_endpoint(req: ChatRequest, background_tasks: BackgroundTasks, user_id: str = Depends(get_current_user_id)):
     """
     Main chat endpoint.
     Requires a valid Firebase ID token in the "Authorization: Bearer <token>" header.
@@ -121,9 +158,26 @@ async def chat_endpoint(req: ChatRequest, user_id: str = Depends(get_current_use
     # Save user message manually
     try:
         cursor = conn.cursor()
+        
+        # Check how many user messages exist BEFORE adding this one
+        cursor.execute("SELECT COUNT(*) FROM messages WHERE thread_id = ? AND role = 'user'", (req.thread_id,))
+        user_msg_count_row = cursor.fetchone()
+        user_msg_count = user_msg_count_row[0] if user_msg_count_row else 0
+        
         cursor.execute("INSERT OR IGNORE INTO threads (thread_id, user_id) VALUES (?, ?)", (req.thread_id, user_id))
         cursor.execute("INSERT INTO messages (thread_id, role, content) VALUES (?, 'user', ?)", (req.thread_id, req.message))
+        
+        # Initial title from first human message
+        if user_msg_count == 0:
+            initial_title = req.message[:50] + "..." if len(req.message) > 50 else req.message
+            cursor.execute("UPDATE threads SET title = ? WHERE thread_id = ?", (initial_title, req.thread_id))
+            
         conn.commit()
+        
+        # After 2nd human message, use Gemini to summarize a final title
+        if user_msg_count == 1:
+            background_tasks.add_task(generate_final_title_task, req.thread_id)
+            
     except Exception as e:
         logger.error(f"Failed to log user message: {e}")
         
