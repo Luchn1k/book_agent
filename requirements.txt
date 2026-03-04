@@ -13,3 +13,7 @@ langchain-core
 pydantic
 typing-extensions
 python-dotenv
+duckduckgo_search
+ddgs
+requests 
+python-dotenv

@@ -1,6 +1,7 @@
 import sqlite3
 import json
 from fastapi import FastAPI, HTTPException, Depends, status, BackgroundTasks
+import requests
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -9,6 +10,7 @@ from langchain_core.messages import HumanMessage, AIMessage
 from firebase_init import get_auth, initialize_firebase
 
 from logger import get_logger
+from book_search import lookup_book_by_isbn
 
 logger = get_logger("book_agent.main")
 
@@ -90,10 +92,68 @@ def get_current_user_id(credentials: HTTPAuthorizationCredentials = Depends(secu
 class ChatResponse(BaseModel):
     response: str
 
+class BookLookupRequest(BaseModel):
+    isbn: str
+    image_size: str = "M"  # S, M, or L
+
 @app.get("/")
 async def root():
     """Simple health check endpoint."""
     return {"message": "Welcome to the Lightweight Book Chatbot API"}
+
+@app.post("/book/lookup")
+async def book_lookup(req: BookLookupRequest, user_id: str = Depends(get_current_user_id)):
+    """
+    Look up book information by ISBN.
+    Returns structured book data as JSON.
+    Image size can be 'S' (small), 'M' (medium), or 'L' (large). Defaults to 'M'.
+    """
+    # Validate ISBN format
+    isbn_clean = req.isbn.strip().replace("-", "")
+    if not isbn_clean.isdigit() or len(isbn_clean) not in [10, 13]:
+        logger.warning(f"Invalid ISBN format provided: {req.isbn}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid ISBN format. ISBN must be 10 or 13 digits."
+        )
+    
+    # Validate image size
+    if req.image_size.upper() not in ["S", "M", "L"]:
+        logger.warning(f"Invalid image size provided: {req.image_size}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image size. Must be 'S', 'M', or 'L'."
+        )
+    
+    try:
+        book_data = lookup_book_by_isbn(req.isbn, req.image_size)
+        logger.info(f"Successfully returned book data for ISBN {req.isbn} to user {user_id}")
+        return book_data
+    except ValueError as e:
+        # Book not found
+        logger.warning(f"Book not found for ISBN {req.isbn}: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Book not found for ISBN: {req.isbn}"
+        )
+    except requests.exceptions.Timeout:
+        logger.error(f"Timeout while looking up ISBN {req.isbn}")
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Request timeout while fetching book data. Please try again."
+        )
+    except requests.exceptions.RequestException as e:
+        logger.error(f"External API error for ISBN {req.isbn}: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to fetch data from external book services. Please try again later."
+        )
+    except Exception as e:
+        logger.error(f"Unexpected error looking up book with ISBN {req.isbn}: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while processing your request."
+        )
 
 async def generate_final_title_task(thread_id: str):
     """Generates the final short title based on the first two messages using Gemini."""
