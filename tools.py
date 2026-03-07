@@ -88,10 +88,10 @@ def ollama_web_search(query: str, config: RunnableConfig) -> str:
 
 
 @tool
-def open_library_search(query: str, max_results: int = 3) -> str:
-    """Useful to search for books by title, author, or keyword using the Open Library API."""
-    logger.info(f"Tool Call: open_library_search(query='{query}', max_results={max_results})")
-    url = f"https://openlibrary.org/search.json?q={urllib.parse.quote(query)}&limit={max_results}"
+def open_library_isbn_search(isbn: str) -> str:
+    """Useful to fetch exact book details given an ISBN using the Open Library API."""
+    logger.info(f"Tool Call: open_library_isbn_search(isbn='{isbn}')")
+    url = f"https://openlibrary.org/api/books?bibkeys=ISBN:{urllib.parse.quote(isbn)}&format=json&jscmd=data"
     
     def _make_request():
         req = urllib.request.Request(url)
@@ -103,20 +103,13 @@ def open_library_search(query: str, max_results: int = 3) -> str:
     
     try:
         data = exponential_backoff_retry(_make_request)
+        key = f"ISBN:{isbn}"
+        if key not in data:
+            logger.warning(f"ISBN {isbn} not found in Open Library.")
+            return f"No book found for ISBN: {isbn}"
             
-        items = data.get("docs", [])
-        if not items:
-            logger.warning("Open Library query returned 0 items.")
-            return "No books found for the query."
-            
-        results = []
-        for item in items:
-            title = item.get("title", "Unknown Title")
-            authors = ", ".join(item.get("author_name", ["Unknown Author"]))
-            publish_year = item.get("first_publish_year", "Unknown Year")
-            results.append(f"Title: {title}, Authors: {authors}, First Published: {publish_year}")
-            
-        return "\\n\\n".join(results)
+        book_info = data[key]
+        return json.dumps(book_info, indent=2)
     except Exception as e:
         logger.error(f"Error querying Open Library API: {str(e)}", exc_info=True)
         return f"Error querying Open Library API: {str(e)}"
