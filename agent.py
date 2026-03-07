@@ -7,7 +7,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, System
 
 from langgraph.prebuilt import ToolNode
 from models import get_llm
-from tools import ollama_web_search, open_library_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local
+from tools import ollama_web_search, open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local
 
 from logger import get_logger
 
@@ -19,7 +19,7 @@ class State(TypedDict):
     
 # Bind tools to specific agent nodes
 web_tools = [ollama_web_search]
-book_tools = [open_library_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local]
+book_tools = [open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local]
 
 # We'll use a single routing agent that decides which tool to call.
 # This keeps the graph lightweight rather than a heavy supervisor setup.
@@ -30,26 +30,40 @@ all_tools = web_tools + book_tools
 # removed - will be called per request
 
 # The lightweight System Prompt
-system_prompt = SystemMessage(content="""You are a helpful, lightweight book assistant.
-You can help users find books on the internet using Ollama Web Search, or query the Open Library API.
-You can also check what books the user already owns using the Firebase tool.
-CRITICAL INSTRUCTION: You MUST NOT answer any questions or perform any tasks that are not directly related to books, literature, or reading. If the user asks about something else, politely decline and remind them you are a book assistant.
-Before answering, analyze the tool results completely. Do not contradict yourself or list a series as incomplete if the tool results show the user owns all the books in that series. Structure your responses logically.
-Always format your responses in rich Markdown (e.g., use bolding, bullet points, and headers).
-Always answer concisely and accurately.""")
+system_prompt = SystemMessage(content="""You are a strict book metadata extraction agent.
+Your ONLY job is to research a given book (usually by ISBN) and return its details as a single, valid JSON object.
 
-def trim_messages_middleware(state: State):
-    """Middleware node to automatically truncate thread history 
-    and prevent memory token bloat before the LLM sees it."""
-    
-    recent_messages = state["messages"][-6:] 
-    
-    # Safely drop orphaned tool results that might start the slice
-    while recent_messages and recent_messages[0].type == "tool":
-        recent_messages.pop(0)
-        
-    # Overwrite the state messages array with the trimmed version
-    return {"messages": recent_messages}
+You have access to tools to help you find this information:
+1. Open Library API / Web Search to find the book's details.
+2. Firebase tools to check if the book is already in the user's library (the `in_my_library` field).
+
+Return ONLY the following JSON structure. Do not use markdown blocks unless necessary, but the output must be parseable JSON. Do not write any explanations or other text.
+
+{
+  "isbn": "...",
+  "title": "Full book title",
+  "subtitle": "Subtitle if exists, else null",
+  "author": "Author full name(s), comma separated if multiple",
+  "series_title": "The name of the series this book belongs to, else null",
+  "series_number": "The number of the book in the series (e.g., '1', '2'), else null",
+  "category": "Single most relevant primary genre only",
+  "description": "Informative 3-4 sentence plot/content description. Do NOT use marketing language.",
+  "cover_image_url": "Image URL from Open Library or elsewhere, prefer medium/large. Else null.",
+  "rating": 0.0,
+  "rating_count": 0,
+  "rating_source": "Source of the rating, e.g., 'Open Library', 'Goodreads', else null",
+  "publisher": "Publisher name or null",
+  "publish_date": "Year only e.g. 1954",
+  "number_of_pages": 0,
+  "language": "two-letter language code e.g. en",
+  "in_my_library": true/false
+}
+
+RULES:
+- `series_title` and `series_number` MUST be split. Do not put "Series Name #1" in `series_title`.
+- `in_my_library`: Use the Firebase tool to search the user's library for this book (by title/author) to see if they already own it.
+- Use `null` for any unknown fields. Do not use empty strings `""` for unknown fields.
+- ONLY output the JSON.""")
 
 import datetime
 from langchain_core.runnables import RunnableConfig
@@ -89,21 +103,17 @@ tool_node = ToolNode(all_tools)
 builder = StateGraph(State)
 
 # Add Nodes
-builder.add_node("middleware", trim_messages_middleware)
 builder.add_node("agent", agent_node)
 builder.add_node("tools", tool_node)
 
 # Add Edges
-builder.add_edge(START, "middleware")
-builder.add_edge("middleware", "agent")
+builder.add_edge(START, "agent")
 
 builder.add_conditional_edges("agent", should_continue)
 
-builder.add_edge("tools", "middleware")
+builder.add_edge("tools", "agent")
 
-# We don't compile with a checkpointer yet because we need to inject the SQLiteSaver at runtime from FastAPI
-# We will expose a builder function
-
-def compile_graph(checkpointer):
-    """Compiles the graph with the given SQLite saver checkpointer."""
-    return builder.compile(checkpointer=checkpointer)
+# We don't compile with a checkpointer because this is a single-shot agent
+def compile_graph():
+    """Compiles the graph."""
+    return builder.compile()
