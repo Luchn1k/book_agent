@@ -1,7 +1,8 @@
 import json
 from fastapi import FastAPI, HTTPException, Depends, status, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
+from typing import Optional, Any
 from agent import compile_graph
 from langchain_core.messages import HumanMessage
 from firebase_init import get_auth, initialize_firebase
@@ -56,6 +57,45 @@ class BookLookupRequest(BaseModel):
     image_size: str = "M"  # S, M, or L
     cerebras_key: str
     ollama_key: str
+
+class BookResponse(BaseModel):
+    isbn: Optional[str] = None
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    author: Optional[str] = None
+    series_title: Optional[str] = None
+    series_number: Optional[str] = None
+    category: Optional[str] = None
+    description: Optional[str] = None
+    cover_image_url: Optional[str] = None
+    rating: Optional[float] = None
+    rating_count: Optional[int] = None
+    rating_source: Optional[str] = None
+    publisher: Optional[str] = None
+    publish_date: Optional[Any] = None
+    number_of_pages: Optional[int] = 0
+    language: Optional[str] = None
+    in_my_library: bool = False
+
+    @model_validator(mode='before')
+    @classmethod
+    def fix_hallucinated_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            # The LLM sometimes hallucinates a single 'series' field instead of two
+            if 'series' in data and not data.get('series_title'):
+                series_str = data.get('series')
+                if isinstance(series_str, str):
+                    if '#' in series_str:
+                        parts = series_str.split('#', 1)
+                        data['series_title'] = parts[0].strip()
+                        data['series_number'] = parts[1].strip()
+                    else:
+                        data['series_title'] = series_str
+            # Force empty strings to be null for consistency
+            for k, v in data.items():
+                if v == "":
+                    data[k] = None
+        return data
 
 @app.get("/")
 async def root():
@@ -173,9 +213,15 @@ async def book_lookup(req: BookLookupRequest, user_id: str = Depends(get_current
             clean_content = re.sub(r"\s*```$", "", clean_content)
             parsed_json = json.loads(clean_content)
             
-            logger.info(f"Successfully returned book data for ISBN {req.isbn} to user {user_id}")
-            return parsed_json
+            # Use Pydantic to ensure all keys exist and types match
+            book_response = BookResponse(**parsed_json)
             
+            logger.info(f"Successfully returned book data for ISBN {req.isbn} to user {user_id}")
+            return book_response.model_dump()
+            
+        except ValueError as ve:
+            logger.warning(f"Failed to validate JSON semantics: {str(ve)}")
+            return {"error": f"Invalid AI JSON output format: {str(ve)}", "raw_output": content}
         except json.JSONDecodeError as de:
             logger.warning(f"Failed to decode JSON from agent: {content}")
             return {"error": "Agent did not return valid JSON", "raw_output": content}
