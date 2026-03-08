@@ -3,7 +3,7 @@ from fastapi import FastAPI, HTTPException, Depends, status, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, model_validator
 from typing import Optional, Any
-from agent import compile_graph
+from agent import compile_graph, compile_recommendation_graph
 from langchain_core.messages import HumanMessage
 from firebase_init import get_auth, initialize_firebase
 
@@ -25,6 +25,7 @@ app = FastAPI(
 
 # Compile the LangGraph application (no memory needed for single-shot lookups)
 agent_app = compile_graph()
+recommendation_app = compile_recommendation_graph()
 
 security = HTTPBearer()
 
@@ -221,19 +222,85 @@ async def book_lookup(req: BookLookupRequest, user_id: str = Depends(get_current
             
         except ValueError as ve:
             logger.warning(f"Failed to validate JSON semantics: {str(ve)}")
-            return {"error": f"Invalid AI JSON output format: {str(ve)}", "raw_output": content}
+            return {
+                "error": True, 
+                "message": "We found some information about this book, but the Artificial Intelligence formatted it strangely. Please try your search again.", 
+                "technical_details": str(ve)
+            }
         except json.JSONDecodeError as de:
             logger.warning(f"Failed to decode JSON from agent: {content}")
-            return {"error": "Agent did not return valid JSON", "raw_output": content}
+            return {
+                "error": True, 
+                "message": "We had trouble reading the information provided by our book finding engine. Please try searching for this book again.", 
+                "technical_details": "Invalid JSON mapping"
+            }
             
     except Exception as e:
         error_msg = str(e)
         logger.error(f"Error processing lookup for ISBN {req.isbn}: {error_msg}", exc_info=True)
         
         if "429" in error_msg or "RESOURCE_EXHAUSTED" in error_msg.upper() or "quota" in error_msg.lower() or "rate limit" in error_msg.lower():
-            raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
+            raise HTTPException(status_code=429, detail={
+                "error": True, 
+                "message": "Our book finding engine is currently quite busy! Please wait a moment and then try your search again."
+            })
         else:
-            raise HTTPException(status_code=500, detail="An unexpected error occurred.")
+            raise HTTPException(status_code=500, detail={
+                "error": True, 
+                "message": "Something went wrong while trying to search for your book. We are looking into it. Please try again later."
+            })
+
+class RecommendationRequest(BaseModel):
+    cerebras_key: str
+    ollama_key: str
+
+@app.post("/book/recommendations")
+async def book_recommendations(req: RecommendationRequest, user_id: str = Depends(get_current_user_id)):
+    """
+    Look up book recommendations for the user based on their library.
+    Returns markdown formatted text.
+    """
+    config = {
+        "configurable": {
+            "user_id": user_id,
+            "cerebras_key": req.cerebras_key,
+            "ollama_key": req.ollama_key
+        }
+    }
+    
+    state = {
+        "messages": [
+            HumanMessage(content="Please look at my library and provide book recommendations. Focus first on books missing from series I already own, and then recommend books based on my genres and ratings (use the books I own if no ratings exist). Return the recommendations in Markdown format.")
+        ]
+    }
+    
+    try:
+        result = recommendation_app.invoke(state, config=config)
+        final_message = result["messages"][-1]
+        
+        content = final_message.content
+        if isinstance(content, list):
+            content = "\\n".join(block.get("text", "") for block in content if isinstance(block, dict) and "text" in block)
+        elif not isinstance(content, str):
+            content = str(content)
+            
+        logger.info(f"Successfully generated recommendations for user {user_id}")
+        return {"recommendations_markdown": content}
+            
+    except Exception as e:
+        error_msg = str(e)
+        logger.error(f"Error generating recommendations for user {user_id}: {error_msg}", exc_info=True)
+        
+        if "429" in error_msg or "RESOURCE_EXHAUSTED" in error_msg.upper() or "quota" in error_msg.lower() or "rate limit" in error_msg.lower():
+            raise HTTPException(status_code=429, detail={
+                "error": True, 
+                "message": "Our recommendation engine is currently quite busy! Please wait a moment and then try again."
+            })
+        else:
+            raise HTTPException(status_code=500, detail={
+                "error": True, 
+                "message": "Something went wrong while trying to generate recommendations. Please try again later."
+            })
 
 if __name__ == "__main__":
     import uvicorn

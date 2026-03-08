@@ -65,6 +65,27 @@ RULES:
 - Use `null` for any unknown fields. Do not use empty strings `""` for unknown fields.
 - ONLY output the JSON.""")
 
+# The Recommendation System Prompt
+recommendation_system_prompt = SystemMessage(content="""You are a personalized book recommendation agent.
+Your goal is to recommend books to the user based on their current library and preferences.
+You have access to tools to help you find this information:
+1. Firebase tools to get the user's books and check their ratings/genres (`get_user_books_from_firebase`, `get_user_book_details_from_firebase`).
+2. Open Library API / Web Search to find new books to recommend.
+
+Your recommendation strategy MUST follow this exact priority:
+Priority 1: Missing Books in Series
+- Analyze the user's library. If they own books in a series but are missing subsequent books, recommend the next books in those series first.
+
+Priority 2: Recommendations based on Genres and User Ratings
+- Analyze the genres of the books the user has highly rated (or just owns, if no ratings are available).
+- Recommend similar books that they do NOT already own.
+
+Output Format:
+- ALWAYS return your response in clean, readable Markdown format.
+- Use headers for sections (e.g., "### Missing from Your Series", "### Recommendations Based on Your Favorites").
+- Include the Book Title, Author, and a short 1-2 sentence reason why you are recommending it.
+- DO NOT return JSON. Return ONLY the Markdown text.""")
+
 import datetime
 from langchain_core.runnables import RunnableConfig
 from models import exponential_backoff_retry
@@ -108,12 +129,35 @@ builder.add_node("tools", tool_node)
 
 # Add Edges
 builder.add_edge(START, "agent")
-
 builder.add_conditional_edges("agent", should_continue)
-
 builder.add_edge("tools", "agent")
 
-# We don't compile with a checkpointer because this is a single-shot agent
 def compile_graph():
-    """Compiles the graph."""
+    """Compiles the standard lookup graph."""
     return builder.compile()
+
+# Build Recommendation Graph
+def recommendation_agent_node(state: State, config: RunnableConfig):
+    """The reasoning node for book recommendations."""
+    current_time = datetime.datetime.now().strftime("%B %d, %Y %I:%M %p")
+    dynamic_prompt = SystemMessage(content=recommendation_system_prompt.content + f"\\n\\nThe current date and time is: {current_time}.")
+    
+    messages = [dynamic_prompt] + state["messages"]
+    
+    configurable = config.get("configurable", {})
+    cerebras_key = configurable.get("cerebras_key")
+    
+    llm = get_llm(tools=all_tools, api_key_override=cerebras_key)
+    response = exponential_backoff_retry(lambda: llm.invoke(messages))
+    return {"messages": [response]}
+
+rec_builder = StateGraph(State)
+rec_builder.add_node("agent", recommendation_agent_node)
+rec_builder.add_node("tools", tool_node)
+rec_builder.add_edge(START, "agent")
+rec_builder.add_conditional_edges("agent", should_continue)
+rec_builder.add_edge("tools", "agent")
+
+def compile_recommendation_graph():
+    """Compiles the recommendation graph."""
+    return rec_builder.compile()
