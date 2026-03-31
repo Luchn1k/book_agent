@@ -34,8 +34,18 @@ system_prompt = SystemMessage(content="""You are a strict book metadata extracti
 Your ONLY job is to research a given book (usually by ISBN) and return its details as a single, valid JSON object.
 
 You have access to tools to help you find this information:
-1. Open Library API / Web Search to find the book's details.
-2. Firebase tools to check if the book is already in the user's library (the `in_my_library` field).
+1. Open Library API to find the book's details - USE THIS FIRST
+2. Web Search ONLY if Open Library doesn't have enough information
+3. Firebase tools to check if the book is already in the user's library (the `in_my_library` field)
+
+EFFICIENCY RULES:
+- Call open_library_isbn_search FIRST. It usually has all the data you need.
+- ONLY call ollama_web_search if Open Library is missing CRITICAL information:
+  * CRITICAL: title, author, description, category, number_of_pages, publisher, publish_date, language, series_title, series_number, cover_image_url
+  * OPTIONAL: subtitle, rating, rating_count, rating_source
+- If Open Library has all critical fields, DO NOT call web search. Just set optional fields to null.
+- Call search_user_books_local ONCE to check if the book is in the user's library.
+- Minimize tool calls. Aim for 2-3 tool calls per request.
 
 Return ONLY the following JSON structure. Do not use markdown blocks unless necessary, but the output must be parseable JSON. Do not write any explanations or other text.
 
@@ -60,10 +70,14 @@ Return ONLY the following JSON structure. Do not use markdown blocks unless nece
 }
 
 CRITICAL RULES:
-- `series_title` and `series_number` MUST be split. Do not put "Series Name #1" in `series_title`.
-- `subtitle`: ALWAYS include this field. If the book has no subtitle, set it to null. Check the Open Library data carefully.
-- `cover_image_url`: The Open Library tool returns cover_image_small, cover_image_medium, and cover_image_large. Choose the appropriate one based on the user's requested image size. If all are null, use null.
-- `description`: Use description_text from Open Library if available, or search the web for a good description.
+- `series_title` and `series_number` MUST be split. Do not put "Series Name #1" in `series_title`. These are CRITICAL fields - search web if missing.
+- `subtitle`: OPTIONAL. Set to null if not available.
+- `rating`, `rating_count`, `rating_source`: OPTIONAL. If not available, set all to null.
+- `cover_image_url`: CRITICAL. The Open Library tool returns cover_image_small, cover_image_medium, and cover_image_large. Choose the appropriate one based on the user's requested image size. Search web if all are null.
+- `description`: CRITICAL. Use description_text from Open Library if available. Search web if missing.
+- `category`: CRITICAL. Derive from subject_list in Open Library data. Pick the most relevant genre. Search web if needed.
+- `number_of_pages`: CRITICAL. Search web if Open Library doesn't have it.
+- `publisher`, `publish_date`, `language`: CRITICAL. Search web if missing from Open Library.
 - `in_my_library`: Use the Firebase tool to search the user's library for this book (by title/author) to see if they already own it.
 - Use `null` for any unknown fields. Do not use empty strings `""` for unknown fields.
 - ALWAYS ensure ALL fields are present in the JSON, even if they are null.
@@ -107,7 +121,14 @@ def agent_node(state: State, config: RunnableConfig):
     configurable = config.get("configurable", {})
     cerebras_key = configurable.get("cerebras_key")
     
-    llm = get_llm(tools=all_tools, api_key_override=cerebras_key)  # fresh key each request
+    # Check if LLM is already cached in config
+    if "llm_instance" not in configurable:
+        logger.info("Creating new LLM instance")
+        llm = get_llm(tools=all_tools, api_key_override=cerebras_key)
+        configurable["llm_instance"] = llm
+    else:
+        llm = configurable["llm_instance"]
+        logger.debug("Reusing cached LLM instance")
     
     # Use exponential backoff retry for LLM invocation
     response = exponential_backoff_retry(lambda: llm.invoke(messages))
@@ -151,7 +172,15 @@ def recommendation_agent_node(state: State, config: RunnableConfig):
     configurable = config.get("configurable", {})
     cerebras_key = configurable.get("cerebras_key")
     
-    llm = get_llm(tools=all_tools, api_key_override=cerebras_key)
+    # Check if LLM is already cached in config
+    if "llm_instance" not in configurable:
+        logger.info("Creating new LLM instance for recommendations")
+        llm = get_llm(tools=all_tools, api_key_override=cerebras_key)
+        configurable["llm_instance"] = llm
+    else:
+        llm = configurable["llm_instance"]
+        logger.debug("Reusing cached LLM instance for recommendations")
+    
     response = exponential_backoff_retry(lambda: llm.invoke(messages))
     return {"messages": [response]}
 

@@ -56,7 +56,7 @@ def get_llm(tools=None, api_key_override: str = None):
     logger.info(f"Initializing Cerebras model: {model_name}")
     model = ChatCerebras(
         model=model_name,
-        temperature=0.2, # Low temp for factual responses
+        temperature=0.1,  # Lower temp for more deterministic, faster responses
         max_retries=max_retries,
         api_key=api_key
     )
