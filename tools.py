@@ -109,6 +109,42 @@ def open_library_isbn_search(isbn: str) -> str:
             return f"No book found for ISBN: {isbn}"
             
         book_info = data[key]
+        
+        # Enhance cover image URLs with all available sizes
+        cover = book_info.get("cover", {})
+        if cover:
+            book_info["cover_image_small"] = cover.get("small", None)
+            book_info["cover_image_medium"] = cover.get("medium", None)
+            book_info["cover_image_large"] = cover.get("large", None)
+        
+        # Ensure subtitle is explicitly included
+        if "subtitle" not in book_info:
+            book_info["subtitle"] = None
+            
+        # Extract and format authors
+        authors = book_info.get("authors", [])
+        if authors:
+            book_info["author_names"] = ", ".join(a.get("name", "") for a in authors)
+        
+        # Extract subjects/genres
+        subjects = book_info.get("subjects", [])
+        if subjects:
+            book_info["subject_list"] = [s.get("name", s) if isinstance(s, dict) else s for s in subjects]
+        
+        # Extract description from notes or excerpts
+        description = None
+        if isinstance(book_info.get("notes"), dict):
+            description = book_info["notes"].get("value", None)
+        elif isinstance(book_info.get("notes"), str):
+            description = book_info["notes"]
+        elif book_info.get("excerpts"):
+            excerpts = book_info["excerpts"]
+            if excerpts and len(excerpts) > 0:
+                description = excerpts[0].get("text", None)
+        
+        if description:
+            book_info["description_text"] = description
+        
         return json.dumps(book_info, indent=2)
     except Exception as e:
         logger.error(f"Error querying Open Library API: {str(e)}", exc_info=True)

@@ -48,7 +48,7 @@ Return ONLY the following JSON structure. Do not use markdown blocks unless nece
   "series_number": "The number of the book in the series (e.g., '1', '2'), else null",
   "category": "Single most relevant primary genre only",
   "description": "Informative 3-4 sentence plot/content description. Do NOT use marketing language.",
-  "cover_image_url": "Image URL from Open Library or elsewhere, prefer medium/large. Else null.",
+  "cover_image_url": "Image URL from Open Library. Use cover_image_large, cover_image_medium, or cover_image_small based on requested size. Prefer HTTPS URLs. Else null.",
   "rating": 0.0,
   "rating_count": 0,
   "rating_source": "Source of the rating, e.g., 'Open Library', 'Goodreads', else null",
@@ -59,10 +59,14 @@ Return ONLY the following JSON structure. Do not use markdown blocks unless nece
   "in_my_library": true/false
 }
 
-RULES:
+CRITICAL RULES:
 - `series_title` and `series_number` MUST be split. Do not put "Series Name #1" in `series_title`.
+- `subtitle`: ALWAYS include this field. If the book has no subtitle, set it to null. Check the Open Library data carefully.
+- `cover_image_url`: The Open Library tool returns cover_image_small, cover_image_medium, and cover_image_large. Choose the appropriate one based on the user's requested image size. If all are null, use null.
+- `description`: Use description_text from Open Library if available, or search the web for a good description.
 - `in_my_library`: Use the Firebase tool to search the user's library for this book (by title/author) to see if they already own it.
 - Use `null` for any unknown fields. Do not use empty strings `""` for unknown fields.
+- ALWAYS ensure ALL fields are present in the JSON, even if they are null.
 - ONLY output the JSON.""")
 
 # The Recommendation System Prompt
