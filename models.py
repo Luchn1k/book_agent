@@ -45,10 +45,17 @@ def get_llm(tools=None, api_key_override: str = None):
         logger.error("No CEREBRAS_API_KEY provided in request payload.")
         raise ValueError("No CEREBRAS_API_KEY provided in request payload.")
 
+    # Get model name from environment variable
+    model_name = os.environ.get("CEREBRAS_MODEL")
+    if not model_name:
+        logger.error("CEREBRAS_MODEL environment variable not set.")
+        raise EnvironmentError("CEREBRAS_MODEL environment variable is required. Please set it in your .env file.")
+
     max_retries = get_max_retries()
     
+    logger.info(f"Initializing Cerebras model: {model_name}")
     model = ChatCerebras(
-        model="gpt-oss-120b", # Cerebras hosts Llama 3.1 8B and 70B
+        model=model_name,
         temperature=0.2, # Low temp for factual responses
         max_retries=max_retries,
         api_key=api_key
