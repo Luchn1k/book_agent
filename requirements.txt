@@ -17,3 +17,4 @@ duckduckgo_search
 ddgs
 requests 
 python-dotenv
+langchain-openai

@@ -56,7 +56,8 @@ def get_current_user_id(credentials: HTTPAuthorizationCredentials = Depends(secu
 class BookLookupRequest(BaseModel):
     isbn: str
     image_size: str = "M"  # S, M, or L
-    cerebras_key: str
+    cerebras_key: str = None
+    openrouter_key: str = None
     ollama_key: str
 
 class BookResponse(BaseModel):
@@ -177,11 +178,29 @@ async def book_lookup(req: BookLookupRequest, user_id: str = Depends(get_current
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid image size. Must be 'S', 'M', or 'L'."
         )
+    # Determine which LLM provider to use
+    llm_provider = os.environ.get("LLM_PROVIDER", "cerebras").lower()
+    
+    if llm_provider == "openrouter":
+        api_key = req.openrouter_key
+        if not api_key:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="openrouter_key is required when LLM_PROVIDER is set to 'openrouter'"
+            )
+    else:  # cerebras
+        api_key = req.cerebras_key
+        if not api_key:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="cerebras_key is required when LLM_PROVIDER is set to 'cerebras'"
+            )
         
     config = {
         "configurable": {
             "user_id": user_id,
-            "cerebras_key": req.cerebras_key,
+            "cerebras_key": api_key if llm_provider == "cerebras" else None,
+            "openrouter_key": api_key if llm_provider == "openrouter" else None,
             "ollama_key": req.ollama_key
         }
     }

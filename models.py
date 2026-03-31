@@ -1,6 +1,7 @@
 import os
 import time
 from langchain_cerebras import ChatCerebras
+from langchain_openai import ChatOpenAI
 from logger import get_logger
 
 logger = get_logger("book_agent.models")
@@ -37,9 +38,23 @@ def exponential_backoff_retry(func, max_retries=None, *args, **kwargs):
                 raise
 
 def get_llm(tools=None, api_key_override: str = None):
-    """Returns a Chat model exclusively using Cerebras via the provided API key.
+    """Returns a Chat model using either Cerebras or OpenRouter based on LLM_PROVIDER env variable.
     If tools are provided, they are bound to the model."""
     
+    # Get LLM provider selection from environment
+    llm_provider = os.environ.get("LLM_PROVIDER", "cerebras").lower()
+    
+    if llm_provider == "openrouter":
+        return _get_openrouter_llm(tools, api_key_override)
+    elif llm_provider == "cerebras":
+        return _get_cerebras_llm(tools, api_key_override)
+    else:
+        logger.error(f"Invalid LLM_PROVIDER: {llm_provider}. Must be 'cerebras' or 'openrouter'.")
+        raise EnvironmentError(f"Invalid LLM_PROVIDER: {llm_provider}. Must be 'cerebras' or 'openrouter'.")
+
+
+def _get_cerebras_llm(tools=None, api_key_override: str = None):
+    """Returns a Cerebras Chat model."""
     api_key = api_key_override
     if not api_key:
         logger.error("No CEREBRAS_API_KEY provided in request payload.")
@@ -59,6 +74,36 @@ def get_llm(tools=None, api_key_override: str = None):
         temperature=0.1,  # Lower temp for more deterministic, faster responses
         max_retries=max_retries,
         api_key=api_key
+    )
+    
+    if tools:
+        model = model.bind_tools(tools)
+        
+    return model
+
+
+def _get_openrouter_llm(tools=None, api_key_override: str = None):
+    """Returns an OpenRouter Chat model using ChatOpenAI with custom base_url."""
+    api_key = api_key_override
+    if not api_key:
+        logger.error("No OPENROUTER_API_KEY provided in request payload.")
+        raise ValueError("No OPENROUTER_API_KEY provided in request payload.")
+
+    # Get model name from environment variable
+    model_name = os.environ.get("OPENROUTER_MODEL")
+    if not model_name:
+        logger.error("OPENROUTER_MODEL environment variable not set.")
+        raise EnvironmentError("OPENROUTER_MODEL environment variable is required. Please set it in your .env file.")
+
+    max_retries = get_max_retries()
+    
+    logger.info(f"Initializing OpenRouter model: {model_name}")
+    model = ChatOpenAI(
+        model=model_name,
+        temperature=0.1,
+        max_retries=max_retries,
+        api_key=api_key,
+        base_url="https://openrouter.ai/api/v1"
     )
     
     if tools:
