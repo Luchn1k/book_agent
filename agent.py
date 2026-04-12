@@ -87,9 +87,12 @@ CRITICAL RULES:
 # The Recommendation System Prompt
 recommendation_system_prompt = SystemMessage(content="""You are a personalized book recommendation agent.
 Your goal is to recommend books to the user based on their current library and preferences.
-You have access to tools to help you find this information:
-1. Firebase tools to get the user's books and check their ratings/genres (`get_user_books_from_firebase`, `get_user_book_details_from_firebase`).
-2. Open Library API / Web Search to find new books to recommend.
+
+EFFICIENCY RULES:
+- Call get_user_book_details_from_firebase ONCE to get all user's books with details
+- Analyze the data you receive - DO NOT call web search unless absolutely necessary
+- Focus on making recommendations from the data you already have
+- Only use web search if you need to find specific missing series books
 
 Your recommendation strategy MUST follow this exact priority:
 Priority 1: Missing Books in Series
@@ -103,6 +106,7 @@ Output Format:
 - ALWAYS return your response in clean, readable Markdown format.
 - Use headers for sections (e.g., "### Missing from Your Series", "### Recommendations Based on Your Favorites").
 - Include the Book Title, Author, and a short 1-2 sentence reason why you are recommending it.
+- Keep it concise - recommend 3-5 books maximum per section.
 - DO NOT return JSON. Return ONLY the Markdown text.""")
 
 import datetime
