@@ -118,7 +118,11 @@ def agent_node(state: State, config: RunnableConfig):
     # Prepend the system prompt dynamically
     messages = [dynamic_prompt] + state["messages"]
     
-    configurable = config.get("configurable", {})
+    # Get configurable dict reference (not a copy)
+    configurable = config.get("configurable")
+    if configurable is None:
+        configurable = {}
+        config["configurable"] = configurable
     
     # Check if LLM is already cached in config
     if "llm_instance" not in configurable:
@@ -168,7 +172,11 @@ def recommendation_agent_node(state: State, config: RunnableConfig):
     
     messages = [dynamic_prompt] + state["messages"]
     
-    configurable = config.get("configurable", {})
+    # Get configurable dict reference (not a copy)
+    configurable = config.get("configurable")
+    if configurable is None:
+        configurable = {}
+        config["configurable"] = configurable
     
     # Check if LLM is already cached in config
     if "llm_instance" not in configurable:

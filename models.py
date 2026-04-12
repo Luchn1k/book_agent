@@ -38,7 +38,7 @@ def exponential_backoff_retry(func, max_retries=None, *args, **kwargs):
 
 def get_llm(tools=None):
     """Returns a ChatGoogleGenerativeAI model using Gemini API key from environment.
-    If tools are provided, they are bound to the model."""
+    If tools are provided, they are bound to the model with parallel tool calling enabled."""
     
     # Get API key from environment
     api_key = os.environ.get("GEMINI_API_KEY")
@@ -60,6 +60,7 @@ def get_llm(tools=None):
     )
     
     if tools:
-        model = model.bind_tools(tools)
+        # Enable parallel tool calling for faster execution
+        model = model.bind_tools(tools, parallel_tool_calls=True)
         
     return model
