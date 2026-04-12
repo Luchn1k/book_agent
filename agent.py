@@ -39,13 +39,13 @@ You have access to tools to help you find this information:
 3. Firebase tools to check if the book is already in the user's library (the `in_my_library` field)
 
 EFFICIENCY RULES:
-- Call open_library_isbn_search FIRST. It usually has all the data you need.
+- Call open_library_isbn_search AND search_user_books_local in PARALLEL (both are independent operations).
 - ONLY call ollama_web_search if Open Library is missing CRITICAL information:
   * CRITICAL: title, author, description, category, number_of_pages, publisher, publish_date, language, series_title, series_number
   * OPTIONAL: subtitle, rating, rating_count, rating_source
 - If Open Library doesn't have a cover_image_url, call search_book_cover_image with the book title and author.
 - If Open Library has all critical fields, DO NOT call web search. Just set optional fields to null.
-- Call search_user_books_local ONCE to check if the book is in the user's library.
+- When multiple operations don't depend on each other, call all necessary tools at once.
 - Minimize tool calls. Aim for 2-3 tool calls per request.
 
 Return ONLY the following JSON structure. Do not use markdown blocks unless necessary, but the output must be parseable JSON. Do not write any explanations or other text.
@@ -113,17 +113,11 @@ import datetime
 from langchain_core.runnables import RunnableConfig
 from models import exponential_backoff_retry
 
-# Global LLM cache (shared across all invocations)
-_llm_cache = {}
-
-def get_or_create_llm():
-    """Get cached LLM or create new one if not exists."""
-    if "llm" not in _llm_cache:
-        logger.info("Creating new LLM instance (cached globally)")
-        _llm_cache["llm"] = get_llm(tools=all_tools)
-    else:
-        logger.debug("Reusing globally cached LLM instance")
-    return _llm_cache["llm"]
+# Initialize LLM once at module level with tools bound
+# This ensures the model is only initialized ONCE across all requests
+logger.info("Initializing LLM at module level (one-time initialization)")
+_cached_llm = get_llm(tools=all_tools)
+logger.info("LLM initialized and cached successfully")
 
 def agent_node(state: State, config: RunnableConfig):
     """The main reasoning node that decides whether to answer directly or call a tool."""
@@ -135,11 +129,9 @@ def agent_node(state: State, config: RunnableConfig):
     # Prepend the system prompt dynamically
     messages = [dynamic_prompt] + state["messages"]
     
-    # Use globally cached LLM
-    llm = get_or_create_llm()
-    
+    # Use the globally cached LLM (initialized once at module level)
     # Use exponential backoff retry for LLM invocation
-    response = exponential_backoff_retry(lambda: llm.invoke(messages))
+    response = exponential_backoff_retry(lambda: _cached_llm.invoke(messages))
     return {"messages": [response]}
 
 def should_continue(state: State) -> Literal["tools", "__end__"]:
@@ -177,10 +169,8 @@ def recommendation_agent_node(state: State, config: RunnableConfig):
     
     messages = [dynamic_prompt] + state["messages"]
     
-    # Use globally cached LLM
-    llm = get_or_create_llm()
-    
-    response = exponential_backoff_retry(lambda: llm.invoke(messages))
+    # Use the globally cached LLM (initialized once at module level)
+    response = exponential_backoff_retry(lambda: _cached_llm.invoke(messages))
     return {"messages": [response]}
 
 rec_builder = StateGraph(State)
