@@ -37,12 +37,12 @@ def exponential_backoff_retry(func, max_retries=None, *args, **kwargs):
                 # Not a rate limit error or last attempt, raise it
                 raise
 
-def get_llm(tools=None, api_key_override: str = None):
-    """Returns a Chat model using either Cerebras or OpenRouter based on LLM_PROVIDER env variable.
+def get_llm(tools=None, api_key_override: str = None, provider: str = None):
+    """Returns a Chat model using either Cerebras or OpenRouter based on provider parameter.
     If tools are provided, they are bound to the model."""
     
-    # Get LLM provider selection from environment
-    llm_provider = os.environ.get("LLM_PROVIDER", "cerebras").lower()
+    # Get provider from parameter or environment variable
+    llm_provider = (provider or os.environ.get("LLM_PROVIDER", "cerebras")).lower()
     
     if llm_provider == "openrouter":
         return _get_openrouter_llm(tools, api_key_override)

@@ -120,8 +120,8 @@ def agent_node(state: State, config: RunnableConfig):
     
     configurable = config.get("configurable", {})
     
-    # Determine which API key to use based on LLM_PROVIDER
-    llm_provider = os.environ.get("LLM_PROVIDER", "cerebras").lower()
+    # Determine which API key and provider to use
+    llm_provider = configurable.get("llm_provider", "cerebras")
     if llm_provider == "openrouter":
         api_key = configurable.get("openrouter_key")
     else:
@@ -129,8 +129,8 @@ def agent_node(state: State, config: RunnableConfig):
     
     # Check if LLM is already cached in config
     if "llm_instance" not in configurable:
-        logger.info("Creating new LLM instance")
-        llm = get_llm(tools=all_tools, api_key_override=api_key)
+        logger.info(f"Creating new LLM instance with provider: {llm_provider}")
+        llm = get_llm(tools=all_tools, api_key_override=api_key, provider=llm_provider)
         configurable["llm_instance"] = llm
     else:
         llm = configurable["llm_instance"]
@@ -177,8 +177,8 @@ def recommendation_agent_node(state: State, config: RunnableConfig):
     
     configurable = config.get("configurable", {})
     
-    # Determine which API key to use based on LLM_PROVIDER
-    llm_provider = os.environ.get("LLM_PROVIDER", "cerebras").lower()
+    # Determine which API key and provider to use
+    llm_provider = configurable.get("llm_provider", "cerebras")
     if llm_provider == "openrouter":
         api_key = configurable.get("openrouter_key")
     else:
@@ -186,8 +186,8 @@ def recommendation_agent_node(state: State, config: RunnableConfig):
     
     # Check if LLM is already cached in config
     if "llm_instance" not in configurable:
-        logger.info("Creating new LLM instance for recommendations")
-        llm = get_llm(tools=all_tools, api_key_override=api_key)
+        logger.info(f"Creating new LLM instance for recommendations with provider: {llm_provider}")
+        llm = get_llm(tools=all_tools, api_key_override=api_key, provider=llm_provider)
         configurable["llm_instance"] = llm
     else:
         llm = configurable["llm_instance"]
