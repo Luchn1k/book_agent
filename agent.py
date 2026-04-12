@@ -7,7 +7,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, System
 
 from langgraph.prebuilt import ToolNode
 from models import get_llm
-from tools import ollama_web_search, open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local
+from tools import ollama_web_search, open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local, search_book_cover_image
 
 from logger import get_logger
 
@@ -19,7 +19,7 @@ class State(TypedDict):
     
 # Bind tools to specific agent nodes
 web_tools = [ollama_web_search]
-book_tools = [open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local]
+book_tools = [open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local, search_book_cover_image]
 
 # We'll use a single routing agent that decides which tool to call.
 # This keeps the graph lightweight rather than a heavy supervisor setup.
@@ -41,8 +41,9 @@ You have access to tools to help you find this information:
 EFFICIENCY RULES:
 - Call open_library_isbn_search FIRST. It usually has all the data you need.
 - ONLY call ollama_web_search if Open Library is missing CRITICAL information:
-  * CRITICAL: title, author, description, category, number_of_pages, publisher, publish_date, language, series_title, series_number, cover_image_url
+  * CRITICAL: title, author, description, category, number_of_pages, publisher, publish_date, language, series_title, series_number
   * OPTIONAL: subtitle, rating, rating_count, rating_source
+- If Open Library doesn't have a cover_image_url, call search_book_cover_image with the book title and author.
 - If Open Library has all critical fields, DO NOT call web search. Just set optional fields to null.
 - Call search_user_books_local ONCE to check if the book is in the user's library.
 - Minimize tool calls. Aim for 2-3 tool calls per request.
@@ -108,6 +109,18 @@ import datetime
 from langchain_core.runnables import RunnableConfig
 from models import exponential_backoff_retry
 
+# Global LLM cache (shared across all invocations)
+_llm_cache = {}
+
+def get_or_create_llm():
+    """Get cached LLM or create new one if not exists."""
+    if "llm" not in _llm_cache:
+        logger.info("Creating new LLM instance (cached globally)")
+        _llm_cache["llm"] = get_llm(tools=all_tools)
+    else:
+        logger.debug("Reusing globally cached LLM instance")
+    return _llm_cache["llm"]
+
 def agent_node(state: State, config: RunnableConfig):
     """The main reasoning node that decides whether to answer directly or call a tool."""
     
@@ -118,20 +131,8 @@ def agent_node(state: State, config: RunnableConfig):
     # Prepend the system prompt dynamically
     messages = [dynamic_prompt] + state["messages"]
     
-    # Get configurable dict reference (not a copy)
-    configurable = config.get("configurable")
-    if configurable is None:
-        configurable = {}
-        config["configurable"] = configurable
-    
-    # Check if LLM is already cached in config
-    if "llm_instance" not in configurable:
-        logger.info("Creating new LLM instance")
-        llm = get_llm(tools=all_tools)
-        configurable["llm_instance"] = llm
-    else:
-        llm = configurable["llm_instance"]
-        logger.debug("Reusing cached LLM instance")
+    # Use globally cached LLM
+    llm = get_or_create_llm()
     
     # Use exponential backoff retry for LLM invocation
     response = exponential_backoff_retry(lambda: llm.invoke(messages))
@@ -172,20 +173,8 @@ def recommendation_agent_node(state: State, config: RunnableConfig):
     
     messages = [dynamic_prompt] + state["messages"]
     
-    # Get configurable dict reference (not a copy)
-    configurable = config.get("configurable")
-    if configurable is None:
-        configurable = {}
-        config["configurable"] = configurable
-    
-    # Check if LLM is already cached in config
-    if "llm_instance" not in configurable:
-        logger.info("Creating new LLM instance for recommendations")
-        llm = get_llm(tools=all_tools)
-        configurable["llm_instance"] = llm
-    else:
-        llm = configurable["llm_instance"]
-        logger.debug("Reusing cached LLM instance for recommendations")
+    # Use globally cached LLM
+    llm = get_or_create_llm()
     
     response = exponential_backoff_retry(lambda: llm.invoke(messages))
     return {"messages": [response]}

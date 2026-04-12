@@ -86,6 +86,50 @@ def ollama_web_search(query: str, config: RunnableConfig) -> str:
         return f"Error executing Ollama web search: {str(e)}"
 
 
+@tool
+def search_book_cover_image(title: str, author: str) -> str:
+    """Useful to find a book cover image URL when Open Library doesn't have one. Searches Google Books API."""
+    logger.info(f"Tool Call: search_book_cover_image(title='{title}', author='{author}')")
+    
+    try:
+        # Search Google Books API
+        query = f"{title} {author}".replace(" ", "+")
+        url = f"https://www.googleapis.com/books/v1/volumes?q={query}&maxResults=1"
+        
+        req = urllib.request.Request(url)
+        req.add_header('User-Agent', 'BookAgent/1.0 (contact@example.com)')
+        
+        with urllib.request.urlopen(req, timeout=10) as response:
+            data = json.loads(response.read().decode())
+        
+        if data.get("totalItems", 0) > 0:
+            items = data.get("items", [])
+            if items:
+                volume_info = items[0].get("volumeInfo", {})
+                image_links = volume_info.get("imageLinks", {})
+                
+                # Try to get the largest available image
+                cover_url = (
+                    image_links.get("extraLarge") or
+                    image_links.get("large") or
+                    image_links.get("medium") or
+                    image_links.get("small") or
+                    image_links.get("thumbnail")
+                )
+                
+                if cover_url:
+                    # Convert to HTTPS
+                    cover_url = cover_url.replace("http://", "https://")
+                    logger.info(f"Found cover image: {cover_url}")
+                    return f"Cover image URL: {cover_url}"
+        
+        logger.warning(f"No cover image found for '{title}' by {author}")
+        return "No cover image found."
+        
+    except Exception as e:
+        logger.error(f"Error searching for cover image: {str(e)}", exc_info=True)
+        return f"Error searching for cover image: {str(e)}"
+
 
 @tool
 def open_library_isbn_search(isbn: str) -> str:
