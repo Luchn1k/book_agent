@@ -1,7 +1,6 @@
 import os
 import time
-from langchain_cerebras import ChatCerebras
-from langchain_openai import ChatOpenAI
+from langchain_google_genai import ChatGoogleGenerativeAI
 from logger import get_logger
 
 logger = get_logger("book_agent.models")
@@ -37,73 +36,27 @@ def exponential_backoff_retry(func, max_retries=None, *args, **kwargs):
                 # Not a rate limit error or last attempt, raise it
                 raise
 
-def get_llm(tools=None, api_key_override: str = None, provider: str = None):
-    """Returns a Chat model using either Cerebras or OpenRouter based on provider parameter.
+def get_llm(tools=None):
+    """Returns a ChatGoogleGenerativeAI model using Gemini API key from environment.
     If tools are provided, they are bound to the model."""
     
-    # Get provider from parameter or environment variable
-    llm_provider = (provider or os.environ.get("LLM_PROVIDER", "cerebras")).lower()
-    
-    if llm_provider == "openrouter":
-        return _get_openrouter_llm(tools, api_key_override)
-    elif llm_provider == "cerebras":
-        return _get_cerebras_llm(tools, api_key_override)
-    else:
-        logger.error(f"Invalid LLM_PROVIDER: {llm_provider}. Must be 'cerebras' or 'openrouter'.")
-        raise EnvironmentError(f"Invalid LLM_PROVIDER: {llm_provider}. Must be 'cerebras' or 'openrouter'.")
-
-
-def _get_cerebras_llm(tools=None, api_key_override: str = None):
-    """Returns a Cerebras Chat model."""
-    api_key = api_key_override
+    # Get API key from environment
+    api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
-        logger.error("No CEREBRAS_API_KEY provided in request payload.")
-        raise ValueError("No CEREBRAS_API_KEY provided in request payload.")
+        logger.error("GEMINI_API_KEY environment variable not set.")
+        raise EnvironmentError("GEMINI_API_KEY environment variable is required. Please set it in your .env file.")
 
     # Get model name from environment variable
-    model_name = os.environ.get("CEREBRAS_MODEL")
-    if not model_name:
-        logger.error("CEREBRAS_MODEL environment variable not set.")
-        raise EnvironmentError("CEREBRAS_MODEL environment variable is required. Please set it in your .env file.")
-
+    model_name = os.environ.get("GEMINI_MODEL", "gemma-2-27b-it")
+    
     max_retries = get_max_retries()
     
-    logger.info(f"Initializing Cerebras model: {model_name}")
-    model = ChatCerebras(
-        model=model_name,
-        temperature=0.1,  # Lower temp for more deterministic, faster responses
-        max_retries=max_retries,
-        api_key=api_key
-    )
-    
-    if tools:
-        model = model.bind_tools(tools)
-        
-    return model
-
-
-def _get_openrouter_llm(tools=None, api_key_override: str = None):
-    """Returns an OpenRouter Chat model using ChatOpenAI with custom base_url."""
-    api_key = api_key_override
-    if not api_key:
-        logger.error("No OPENROUTER_API_KEY provided in request payload.")
-        raise ValueError("No OPENROUTER_API_KEY provided in request payload.")
-
-    # Get model name from environment variable
-    model_name = os.environ.get("OPENROUTER_MODEL")
-    if not model_name:
-        logger.error("OPENROUTER_MODEL environment variable not set.")
-        raise EnvironmentError("OPENROUTER_MODEL environment variable is required. Please set it in your .env file.")
-
-    max_retries = get_max_retries()
-    
-    logger.info(f"Initializing OpenRouter model: {model_name}")
-    model = ChatOpenAI(
+    logger.info(f"Initializing Google Gemini model: {model_name}")
+    model = ChatGoogleGenerativeAI(
         model=model_name,
         temperature=0.1,
         max_retries=max_retries,
-        api_key=api_key,
-        base_url="https://openrouter.ai/api/v1"
+        google_api_key=api_key
     )
     
     if tools:

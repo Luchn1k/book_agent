@@ -120,17 +120,10 @@ def agent_node(state: State, config: RunnableConfig):
     
     configurable = config.get("configurable", {})
     
-    # Determine which API key and provider to use
-    llm_provider = configurable.get("llm_provider", "cerebras")
-    if llm_provider == "openrouter":
-        api_key = configurable.get("openrouter_key")
-    else:
-        api_key = configurable.get("cerebras_key")
-    
     # Check if LLM is already cached in config
     if "llm_instance" not in configurable:
-        logger.info(f"Creating new LLM instance with provider: {llm_provider}")
-        llm = get_llm(tools=all_tools, api_key_override=api_key, provider=llm_provider)
+        logger.info("Creating new LLM instance")
+        llm = get_llm(tools=all_tools)
         configurable["llm_instance"] = llm
     else:
         llm = configurable["llm_instance"]
@@ -177,17 +170,10 @@ def recommendation_agent_node(state: State, config: RunnableConfig):
     
     configurable = config.get("configurable", {})
     
-    # Determine which API key and provider to use
-    llm_provider = configurable.get("llm_provider", "cerebras")
-    if llm_provider == "openrouter":
-        api_key = configurable.get("openrouter_key")
-    else:
-        api_key = configurable.get("cerebras_key")
-    
     # Check if LLM is already cached in config
     if "llm_instance" not in configurable:
-        logger.info(f"Creating new LLM instance for recommendations with provider: {llm_provider}")
-        llm = get_llm(tools=all_tools, api_key_override=api_key, provider=llm_provider)
+        logger.info("Creating new LLM instance for recommendations")
+        llm = get_llm(tools=all_tools)
         configurable["llm_instance"] = llm
     else:
         llm = configurable["llm_instance"]

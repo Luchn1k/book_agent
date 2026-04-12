@@ -46,12 +46,12 @@ def ollama_web_search(query: str, config: RunnableConfig) -> str:
     """Useful to search the internet for book reviews, current events, or general information using Ollama Search."""
     logger.info(f"Tool Call: ollama_web_search(query='{query}')")
     
-    configurable = config.get("configurable", {})
-    api_key = configurable.get("ollama_key")
+    # Get API key from environment
+    api_key = os.environ.get("OLLAMA_API_KEY")
     
     if not api_key:
-        logger.error("Failed to get valid key for Ollama")
-        return "Error: No valid Ollama API key provided in the request payload."
+        logger.error("OLLAMA_API_KEY not found in environment")
+        return "Error: OLLAMA_API_KEY environment variable not set."
     
     def _make_request():
         url = "https://ollama.com/api/web_search"

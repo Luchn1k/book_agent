@@ -56,11 +56,6 @@ def get_current_user_id(credentials: HTTPAuthorizationCredentials = Depends(secu
 class BookLookupRequest(BaseModel):
     isbn: str
     image_size: str = "M"  # S, M, or L
-    llm_provider: str = "cerebras"  # 'cerebras' or 'openrouter'
-    cerebras_key: Optional[str] = None
-    openrouter_key: Optional[str] = None
-    ollama_key: str
-    ollama_key: str
 
 class BookResponse(BaseModel):
     isbn: Optional[str] = None
@@ -180,38 +175,10 @@ async def book_lookup(req: BookLookupRequest, user_id: str = Depends(get_current
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid image size. Must be 'S', 'M', or 'L'."
         )
-    # Validate LLM provider
-    llm_provider = req.llm_provider.lower()
-    if llm_provider not in ["cerebras", "openrouter"]:
-        logger.warning(f"Invalid LLM provider: {req.llm_provider}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid llm_provider. Must be 'cerebras' or 'openrouter'."
-        )
     
-    # Determine which API key to use based on provider
-    if llm_provider == "openrouter":
-        api_key = req.openrouter_key
-        if not api_key:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="openrouter_key is required when llm_provider is 'openrouter'"
-            )
-    else:  # cerebras
-        api_key = req.cerebras_key
-        if not api_key:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="cerebras_key is required when llm_provider is 'cerebras'"
-            )
-        
     config = {
         "configurable": {
-            "user_id": user_id,
-            "llm_provider": llm_provider,
-            "cerebras_key": api_key if llm_provider == "cerebras" else None,
-            "openrouter_key": api_key if llm_provider == "openrouter" else None,
-            "ollama_key": req.ollama_key
+            "user_id": user_id
         }
     }
     
@@ -280,10 +247,7 @@ async def book_lookup(req: BookLookupRequest, user_id: str = Depends(get_current
             })
 
 class RecommendationRequest(BaseModel):
-    llm_provider: str = "cerebras"  # 'cerebras' or 'openrouter'
-    cerebras_key: Optional[str] = None
-    openrouter_key: Optional[str] = None
-    ollama_key: str
+    pass  # No fields needed, all from environment
 
 @app.post("/book/recommendations")
 async def book_recommendations(req: RecommendationRequest, user_id: str = Depends(get_current_user_id)):
@@ -291,38 +255,9 @@ async def book_recommendations(req: RecommendationRequest, user_id: str = Depend
     Look up book recommendations for the user based on their library.
     Returns markdown formatted text.
     """
-    # Validate LLM provider
-    llm_provider = req.llm_provider.lower()
-    if llm_provider not in ["cerebras", "openrouter"]:
-        logger.warning(f"Invalid LLM provider: {req.llm_provider}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid llm_provider. Must be 'cerebras' or 'openrouter'."
-        )
-    
-    # Determine which API key to use based on provider
-    if llm_provider == "openrouter":
-        api_key = req.openrouter_key
-        if not api_key:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="openrouter_key is required when llm_provider is 'openrouter'"
-            )
-    else:  # cerebras
-        api_key = req.cerebras_key
-        if not api_key:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="cerebras_key is required when llm_provider is 'cerebras'"
-            )
-    
     config = {
         "configurable": {
-            "user_id": user_id,
-            "llm_provider": llm_provider,
-            "cerebras_key": api_key if llm_provider == "cerebras" else None,
-            "openrouter_key": api_key if llm_provider == "openrouter" else None,
-            "ollama_key": req.ollama_key
+            "user_id": user_id
         }
     }
     
