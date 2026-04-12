@@ -247,7 +247,7 @@ async def book_lookup(req: BookLookupRequest, user_id: str = Depends(get_current
             })
 
 class RecommendationRequest(BaseModel):
-    pass  # No fields needed, all from environment
+    user_comment: Optional[str] = None  # Optional user preferences or instructions
 
 @app.post("/book/recommendations")
 async def book_recommendations(req: RecommendationRequest, user_id: str = Depends(get_current_user_id)):
@@ -261,9 +261,15 @@ async def book_recommendations(req: RecommendationRequest, user_id: str = Depend
         }
     }
     
+    # Build the prompt based on whether user provided comments
+    if req.user_comment:
+        prompt = f"Please look at my library and provide book recommendations. User preferences: {req.user_comment}. Focus first on books missing from series I already own, and then recommend books based on my genres and ratings (use the books I own if no ratings exist). Return the recommendations in Markdown format."
+    else:
+        prompt = "Please look at my library and provide book recommendations. Focus first on books missing from series I already own, and then recommend books based on my genres and ratings (use the books I own if no ratings exist). Return the recommendations in Markdown format."
+    
     state = {
         "messages": [
-            HumanMessage(content="Please look at my library and provide book recommendations. Focus first on books missing from series I already own, and then recommend books based on my genres and ratings (use the books I own if no ratings exist). Return the recommendations in Markdown format.")
+            HumanMessage(content=prompt)
         ]
     }
     
