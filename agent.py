@@ -36,9 +36,12 @@ Tools:
 1. Open Library API (primary)
 2. Web Search (only if critical data missing)
 3. Firebase (check user library)
+4. Google Books image search (ONLY if Open Library has NO cover images)
 
 EFFICIENCY:
 - Call open_library_isbn_search + search_user_books_local in PARALLEL
+- Check Open Library response for cover images (cover_image_small, cover_image_medium, cover_image_large)
+- ONLY call search_book_cover_image if ALL Open Library cover URLs are null/missing
 - Web search ONLY if missing: title, author, description, category, pages, publisher, date, language, series
 - All parallel operations in ONE turn
 - Target: 2-3 tool calls max
@@ -69,6 +72,7 @@ RULES:
 - Split series_title/series_number
 - Use null for missing fields (never "")
 - All fields required in output
+- cover_image_url: Use Open Library URLs first. ONLY call search_book_cover_image if Open Library returns null for ALL sizes
 - Output JSON only""")
 
 # The Recommendation System Prompt

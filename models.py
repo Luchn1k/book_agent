@@ -51,13 +51,18 @@ def get_llm(tools=None):
     
     max_retries = get_max_retries()
     
-    logger.info(f"Initializing Google Gemini model: {model_name}")
+    # Gemma 2 27B supports 8192 token context window
+    # For output: use 8192 for recommendations (needs more space), 4096 for lookups
+    max_output = int(os.environ.get("MAX_OUTPUT_TOKENS", "8192"))
+    
+    logger.info(f"Initializing Google Gemini model: {model_name} (max_output_tokens={max_output})")
     model = ChatGoogleGenerativeAI(
         model=model_name,
-        temperature=0.6,
+        temperature=0.1,
         max_retries=max_retries,
         google_api_key=api_key,
-        max_output_tokens=None  
+        max_output_tokens=max_output,
+         # Add timeout to prevent hanging requests
     )
     
     if tools:

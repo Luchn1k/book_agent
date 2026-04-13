@@ -43,7 +43,7 @@ def exponential_backoff_retry(func, *args, **kwargs):
 
 @tool
 def ollama_web_search(query: str, config: RunnableConfig) -> str:
-    """Useful to search the internet for book reviews, current events, or general information using Ollama Search."""
+    """ONLY use when Open Library is missing CRITICAL data (description, series, pages, publisher, date). Searches internet for book information."""
     logger.info(f"Tool Call: ollama_web_search(query='{query}')")
     
     # Get API key from environment
@@ -61,7 +61,8 @@ def ollama_web_search(query: str, config: RunnableConfig) -> str:
         req.add_header("Content-Type", "application/json")
         req.add_header("User-Agent", "BookAgent/1.0 (contact@example.com)")
         
-        with urllib.request.urlopen(req, timeout=30) as response:
+        # Reduced timeout from 30s to 15s to fail faster
+        with urllib.request.urlopen(req, timeout=15) as response:
             response_data = json.loads(response.read().decode())
         return response_data
     
@@ -73,13 +74,17 @@ def ollama_web_search(query: str, config: RunnableConfig) -> str:
             logger.warning("Ollama web search returned 0 items.")
             return "No internet results found for the query."
             
+        # Limit to top 3 results to reduce token usage and processing time
         summary = []
-        for item in results:
+        for item in results[:3]:
             title = item.get("title", "")
             content = item.get("content", "")
-            summary.append(f"Title: {title}\\nContent: {content}\\n---")
+            # Truncate content to 200 chars max
+            if len(content) > 200:
+                content = content[:200] + "..."
+            summary.append(f"Title: {title}\nContent: {content}\n---")
             
-        return "\\n".join(summary)
+        return "\n".join(summary)
             
     except Exception as e:
         logger.error(f"Error executing Ollama web search: {str(e)}", exc_info=True)
@@ -88,7 +93,7 @@ def ollama_web_search(query: str, config: RunnableConfig) -> str:
 
 @tool
 def search_book_cover_image(title: str, author: str) -> str:
-    """Useful to find a book cover image URL when Open Library doesn't have one. Searches Google Books API."""
+    """Find book cover image URL when Open Library doesn't have one. Searches Google Books API."""
     logger.info(f"Tool Call: search_book_cover_image(title='{title}', author='{author}')")
     
     try:
@@ -99,7 +104,8 @@ def search_book_cover_image(title: str, author: str) -> str:
         req = urllib.request.Request(url)
         req.add_header('User-Agent', 'BookAgent/1.0 (contact@example.com)')
         
-        with urllib.request.urlopen(req, timeout=10) as response:
+        # Reduced timeout from 10s to 5s
+        with urllib.request.urlopen(req, timeout=5) as response:
             data = json.loads(response.read().decode())
         
         if data.get("totalItems", 0) > 0:
@@ -118,8 +124,10 @@ def search_book_cover_image(title: str, author: str) -> str:
                 )
                 
                 if cover_url:
-                    # Convert to HTTPS
+                    # Convert to HTTPS and fix zoom parameter for better quality
                     cover_url = cover_url.replace("http://", "https://")
+                    # Remove zoom=1 parameter which makes images darker
+                    cover_url = cover_url.replace("&zoom=1", "")
                     logger.info(f"Found cover image: {cover_url}")
                     return f"Cover image URL: {cover_url}"
         
@@ -133,7 +141,7 @@ def search_book_cover_image(title: str, author: str) -> str:
 
 @tool
 def open_library_isbn_search(isbn: str) -> str:
-    """Useful to fetch exact book details given an ISBN using the Open Library API."""
+    """Fetch book details by ISBN from Open Library API. Returns comprehensive book metadata."""
     logger.info(f"Tool Call: open_library_isbn_search(isbn='{isbn}')")
     url = f"https://openlibrary.org/api/books?bibkeys=ISBN:{urllib.parse.quote(isbn)}&format=json&jscmd=data"
     
@@ -141,7 +149,8 @@ def open_library_isbn_search(isbn: str) -> str:
         req = urllib.request.Request(url)
         req.add_header('User-Agent', 'BookAgent/1.0 (contact@example.com)')
         
-        with urllib.request.urlopen(req, timeout=30) as response:
+        # Reduced timeout from 30s to 10s
+        with urllib.request.urlopen(req, timeout=10) as response:
             data = json.loads(response.read().decode())
         return data
     
@@ -157,9 +166,11 @@ def open_library_isbn_search(isbn: str) -> str:
         # Enhance cover image URLs with all available sizes
         cover = book_info.get("cover", {})
         if cover:
-            book_info["cover_image_small"] = cover.get("small", None)
-            book_info["cover_image_medium"] = cover.get("medium", None)
-            book_info["cover_image_large"] = cover.get("large", None)
+            # Fix dark image issue by using direct Open Library cover URLs
+            # Open Library format: https://covers.openlibrary.org/b/isbn/{isbn}-{size}.jpg
+            book_info["cover_image_small"] = f"https://covers.openlibrary.org/b/isbn/{isbn}-S.jpg"
+            book_info["cover_image_medium"] = f"https://covers.openlibrary.org/b/isbn/{isbn}-M.jpg"
+            book_info["cover_image_large"] = f"https://covers.openlibrary.org/b/isbn/{isbn}-L.jpg"
         
         # Ensure subtitle is explicitly included
         if "subtitle" not in book_info:
@@ -170,10 +181,10 @@ def open_library_isbn_search(isbn: str) -> str:
         if authors:
             book_info["author_names"] = ", ".join(a.get("name", "") for a in authors)
         
-        # Extract subjects/genres
+        # Extract subjects/genres - limit to top 5 to reduce tokens
         subjects = book_info.get("subjects", [])
         if subjects:
-            book_info["subject_list"] = [s.get("name", s) if isinstance(s, dict) else s for s in subjects]
+            book_info["subject_list"] = [s.get("name", s) if isinstance(s, dict) else s for s in subjects[:5]]
         
         # Extract description from notes or excerpts
         description = None
