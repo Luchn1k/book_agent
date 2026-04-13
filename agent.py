@@ -34,17 +34,29 @@ system_prompt = SystemMessage(content="""Book metadata extraction agent. Researc
 
 Tools:
 1. Open Library API (primary)
-2. Web Search (only if critical data missing)
+2. Web Search (if data missing - use ONCE with comprehensive query)
 3. Firebase (check user library)
 4. Google Books image search (ONLY if Open Library has NO cover images)
 
-EFFICIENCY:
-- Call open_library_isbn_search + search_user_books_local in PARALLEL
+EFFICIENCY RULES:
+- Call open_library_isbn_search + search_user_books_local in PARALLEL (first turn)
+- Check Open Library response for ALL fields
+- If ANY critical data missing, call ollama_web_search ONCE with a COMPREHENSIVE query that asks for ALL missing fields at once
+- Example good query: "The Throne of Fire Rick Riordan series number description page count publisher date language"
+- Example BAD: Multiple separate searches for each field
 - Check Open Library response for cover images (cover_image_small, cover_image_medium, cover_image_large)
 - ONLY call search_book_cover_image if ALL Open Library cover URLs are null/missing
-- Web search ONLY if missing: title, author, description, category, pages, publisher, date, language, series
-- All parallel operations in ONE turn
-- Target: 2-3 tool calls max
+- Maximum 3 tool calls total: 2 parallel + 1 comprehensive web search (if needed)
+
+REQUIRED FIELDS (must have values or null):
+- title, author, subtitle, series_title, series_number, category, description
+- cover_image_url, publisher, publish_date, number_of_pages, language
+- rating, rating_count, rating_source, in_my_library
+
+WEB SEARCH STRATEGY:
+- If Open Library missing data, create ONE comprehensive query with ALL missing fields
+- Extract ALL available data from the single web search result
+- Only set to null if truly not found after comprehensive search
 
 Output JSON only, no markdown:
 
@@ -70,9 +82,11 @@ Output JSON only, no markdown:
 
 RULES:
 - Split series_title/series_number
-- Use null for missing fields (never "")
+- Use null for missing fields ONLY if not found after comprehensive web search
 - All fields required in output
 - cover_image_url: Use Open Library URLs first. ONLY call search_book_cover_image if Open Library returns null for ALL sizes
+- Web search: Create ONE comprehensive query with ALL missing fields, not multiple separate searches
+- Extract maximum data from single web search result
 - Output JSON only""")
 
 # The Recommendation System Prompt
@@ -107,7 +121,20 @@ def agent_node(state: State, config: RunnableConfig):
     
     # Calculate the exact current time at runtime
     current_time = datetime.datetime.now().strftime("%B %d, %Y %I:%M %p")
-    dynamic_prompt = SystemMessage(content=system_prompt.content + f"\\n\\nThe current date and time is: {current_time}.")
+    
+    # Count how many times ollama_web_search has been called
+    web_search_count = sum(
+        1 for msg in state["messages"] 
+        if hasattr(msg, 'tool_calls') and msg.tool_calls 
+        and any(tc.get('name') == 'ollama_web_search' for tc in msg.tool_calls)
+    )
+    
+    # Add strong warning if web search already called
+    extra_instruction = ""
+    if web_search_count >= 1:
+        extra_instruction = "\n\n🚨 CRITICAL: You already called ollama_web_search. DO NOT call it again. Extract ALL data from the previous web search results. Set any remaining missing fields to null and return the complete JSON now."
+    
+    dynamic_prompt = SystemMessage(content=system_prompt.content + f"\n\nThe current date and time is: {current_time}." + extra_instruction)
     
     # Prepend the system prompt dynamically
     messages = [dynamic_prompt] + state["messages"]

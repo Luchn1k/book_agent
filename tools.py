@@ -43,7 +43,7 @@ def exponential_backoff_retry(func, *args, **kwargs):
 
 @tool
 def ollama_web_search(query: str, config: RunnableConfig) -> str:
-    """ONLY use when Open Library is missing CRITICAL data (description, series, pages, publisher, date). Searches internet for book information."""
+    """Search internet for book information. Use ONCE with comprehensive query asking for ALL missing fields together (e.g., 'book title author series number description pages publisher date')."""
     logger.info(f"Tool Call: ollama_web_search(query='{query}')")
     
     # Get API key from environment
@@ -72,23 +72,25 @@ def ollama_web_search(query: str, config: RunnableConfig) -> str:
         results = response_data.get("results", [])
         if not results:
             logger.warning("Ollama web search returned 0 items.")
-            return "No internet results found for the query."
+            return "No internet results found. Set missing fields to null and return JSON."
             
-        # Limit to top 3 results to reduce token usage and processing time
+        # Return top 5 results for comprehensive data extraction (increased from 3)
         summary = []
-        for item in results[:3]:
+        for item in results[:5]:
             title = item.get("title", "")
             content = item.get("content", "")
-            # Truncate content to 200 chars max
-            if len(content) > 200:
-                content = content[:200] + "..."
+            # Increased content limit to 300 chars for better data extraction
+            if len(content) > 300:
+                content = content[:300] + "..."
             summary.append(f"Title: {title}\nContent: {content}\n---")
-            
-        return "\n".join(summary)
+        
+        result_text = "\n".join(summary)
+        result_text += "\n\nExtract ALL available book data from above results. This is your only web search - get as much data as possible."
+        return result_text
             
     except Exception as e:
         logger.error(f"Error executing Ollama web search: {str(e)}", exc_info=True)
-        return f"Error executing Ollama web search: {str(e)}"
+        return f"Web search failed. Set missing fields to null and return JSON. Error: {str(e)}"
 
 
 @tool
