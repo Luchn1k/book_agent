@@ -200,9 +200,12 @@ def _clean_book_data(doc) -> Dict[str, Any]:
     """Helper function to convert a Firestore document to a dictionary 
     while dropping heavy text fields to save token space."""
     book_data = doc.to_dict()
-    # Exclude description and imageUrl to save tokens
+    # Exclude description and imageUrl to save tokens (Strategy 5: Be selective with Context)
     book_data.pop('description', None)
     book_data.pop('imageUrl', None)
+    # Remove other heavy/unnecessary fields
+    book_data.pop('notes', None)
+    book_data.pop('excerpts', None)
     # Ensure document ID is kept if 'id' wasn't natively set
     if 'id' not in book_data:
         book_data['id'] = doc.id

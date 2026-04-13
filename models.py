@@ -54,12 +54,15 @@ def get_llm(tools=None):
     logger.info(f"Initializing Google Gemini model: {model_name}")
     model = ChatGoogleGenerativeAI(
         model=model_name,
-        temperature=0.1,
+        temperature=0.6,
         max_retries=max_retries,
-        google_api_key=api_key
+        google_api_key=api_key,
+        max_output_tokens=None  
     )
     
     if tools:
+        # Gemini supports parallel function calling natively - no explicit flag needed
+        # The model automatically executes independent tools in parallel
         model = model.bind_tools(tools)
         
     return model

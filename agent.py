@@ -30,25 +30,20 @@ all_tools = web_tools + book_tools
 # removed - will be called per request
 
 # The lightweight System Prompt
-system_prompt = SystemMessage(content="""You are a strict book metadata extraction agent.
-Your ONLY job is to research a given book (usually by ISBN) and return its details as a single, valid JSON object.
+system_prompt = SystemMessage(content="""Book metadata extraction agent. Research book by ISBN, return JSON.
 
-You have access to tools to help you find this information:
-1. Open Library API to find the book's details - USE THIS FIRST
-2. Web Search ONLY if Open Library doesn't have enough information
-3. Firebase tools to check if the book is already in the user's library (the `in_my_library` field)
+Tools:
+1. Open Library API (primary)
+2. Web Search (only if critical data missing)
+3. Firebase (check user library)
 
-EFFICIENCY RULES:
-- Call open_library_isbn_search AND search_user_books_local in PARALLEL (both are independent operations).
-- ONLY call ollama_web_search if Open Library is missing CRITICAL information:
-  * CRITICAL: title, author, description, category, number_of_pages, publisher, publish_date, language, series_title, series_number
-  * OPTIONAL: subtitle, rating, rating_count, rating_source
-- If Open Library doesn't have a cover_image_url, call search_book_cover_image with the book title and author.
-- If Open Library has all critical fields, DO NOT call web search. Just set optional fields to null.
-- When multiple operations don't depend on each other, call all necessary tools at once.
-- Minimize tool calls. Aim for 2-3 tool calls per request.
+EFFICIENCY:
+- Call open_library_isbn_search + search_user_books_local in PARALLEL
+- Web search ONLY if missing: title, author, description, category, pages, publisher, date, language, series
+- All parallel operations in ONE turn
+- Target: 2-3 tool calls max
 
-Return ONLY the following JSON structure. Do not use markdown blocks unless necessary, but the output must be parseable JSON. Do not write any explanations or other text.
+Output JSON only, no markdown:
 
 {
   "isbn": "...",
@@ -70,44 +65,28 @@ Return ONLY the following JSON structure. Do not use markdown blocks unless nece
   "in_my_library": true/false
 }
 
-CRITICAL RULES:
-- `series_title` and `series_number` MUST be split. Do not put "Series Name #1" in `series_title`. These are CRITICAL fields - search web if missing.
-- `subtitle`: OPTIONAL. Set to null if not available.
-- `rating`, `rating_count`, `rating_source`: OPTIONAL. If not available, set all to null.
-- `cover_image_url`: CRITICAL. The Open Library tool returns cover_image_small, cover_image_medium, and cover_image_large. Choose the appropriate one based on the user's requested image size. Search web if all are null.
-- `description`: CRITICAL. Use description_text from Open Library if available. Search web if missing.
-- `category`: CRITICAL. Derive from subject_list in Open Library data. Pick the most relevant genre. Search web if needed.
-- `number_of_pages`: CRITICAL. Search web if Open Library doesn't have it.
-- `publisher`, `publish_date`, `language`: CRITICAL. Search web if missing from Open Library.
-- `in_my_library`: Use the Firebase tool to search the user's library for this book (by title/author) to see if they already own it.
-- Use `null` for any unknown fields. Do not use empty strings `""` for unknown fields.
-- ALWAYS ensure ALL fields are present in the JSON, even if they are null.
-- ONLY output the JSON.""")
+RULES:
+- Split series_title/series_number
+- Use null for missing fields (never "")
+- All fields required in output
+- Output JSON only""")
 
 # The Recommendation System Prompt
-recommendation_system_prompt = SystemMessage(content="""You are a personalized book recommendation agent.
-Your goal is to recommend books to the user based on their current library and preferences.
+recommendation_system_prompt = SystemMessage(content="""Book recommendation agent. Recommend based on user library.
 
-EFFICIENCY RULES:
-- Call get_user_book_details_from_firebase ONCE to get all user's books with details
-- Analyze the data you receive - DO NOT call web search unless absolutely necessary
-- Focus on making recommendations from the data you already have
-- Only use web search if you need to find specific missing series books
+EFFICIENCY:
+- Call get_user_book_details_from_firebase ONCE
+- Analyze received data only
+- Web search only for missing series books
 
-Your recommendation strategy MUST follow this exact priority:
-Priority 1: Missing Books in Series
-- Analyze the user's library. If they own books in a series but are missing subsequent books, recommend the next books in those series first.
+Priority:
+1. Missing series books
+2. Genre/rating matches
 
-Priority 2: Recommendations based on Genres and User Ratings
-- Analyze the genres of the books the user has highly rated (or just owns, if no ratings are available).
-- Recommend similar books that they do NOT already own.
-
-Output Format:
-- ALWAYS return your response in clean, readable Markdown format.
-- Use headers for sections (e.g., "### Missing from Your Series", "### Recommendations Based on Your Favorites").
-- Include the Book Title, Author, and a short 1-2 sentence reason why you are recommending it.
-- Keep it concise - recommend 3-5 books maximum per section.
-- DO NOT return JSON. Return ONLY the Markdown text.""")
+Output Markdown:
+- Sections: "### Missing from Your Series", "### Based on Your Favorites"
+- Format: Title, Author, 1-2 sentence reason
+- 3-5 books per section max""")
 
 import datetime
 from langchain_core.runnables import RunnableConfig

@@ -183,9 +183,10 @@ async def book_lookup(req: BookLookupRequest, user_id: str = Depends(get_current
     }
     
     # Send a single HumanMessage to the agent asking it to research the ISBN
+    # Compressed prompt for faster processing (Strategy 6: Pre-process Inputs)
     state = {
         "messages": [
-            HumanMessage(content=f"Research the book with ISBN {isbn_clean} and return its details as JSON. Check my library to see if I already own it. Please try to fetch the {req.image_size.upper()} sized cover image representation if you get cover image logic.")
+            HumanMessage(content=f"ISBN {isbn_clean}. Return JSON. Check library. Cover size: {req.image_size.upper()}.")
         ]
     }
     
@@ -262,10 +263,11 @@ async def book_recommendations(req: RecommendationRequest, user_id: str = Depend
     }
     
     # Build the prompt based on whether user provided comments
+    # Compressed prompt for faster processing (Strategy 6: Pre-process Inputs)
     if req.user_comment:
-        prompt = f"Please look at my library and provide book recommendations. User preferences: {req.user_comment}. Focus first on books missing from series I already own, and then recommend books based on my genres and ratings (use the books I own if no ratings exist). Return the recommendations in Markdown format."
+        prompt = f"Recommend books. Preferences: {req.user_comment}. Priority: missing series, then genre/rating matches. Markdown output."
     else:
-        prompt = "Please look at my library and provide book recommendations. Focus first on books missing from series I already own, and then recommend books based on my genres and ratings (use the books I own if no ratings exist). Return the recommendations in Markdown format."
+        prompt = "Recommend books. Priority: missing series, then genre/rating matches. Markdown output."
     
     state = {
         "messages": [
