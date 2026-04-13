@@ -168,11 +168,22 @@ def open_library_isbn_search(isbn: str) -> str:
         # Enhance cover image URLs with all available sizes
         cover = book_info.get("cover", {})
         if cover:
-            # Fix dark image issue by using direct Open Library cover URLs
-            # Open Library format: https://covers.openlibrary.org/b/isbn/{isbn}-{size}.jpg
-            book_info["cover_image_small"] = f"https://covers.openlibrary.org/b/isbn/{isbn}-S.jpg"
-            book_info["cover_image_medium"] = f"https://covers.openlibrary.org/b/isbn/{isbn}-M.jpg"
-            book_info["cover_image_large"] = f"https://covers.openlibrary.org/b/isbn/{isbn}-L.jpg"
+            # Check if Open Library actually has cover images (not just empty object)
+            # Open Library provides small, medium, large URLs in the cover object
+            small_url = cover.get("small")
+            medium_url = cover.get("medium")
+            large_url = cover.get("large")
+            
+            # Only use Open Library URLs if they actually exist
+            # Otherwise, leave as null so agent can try Google Books
+            book_info["cover_image_small"] = small_url if small_url else None
+            book_info["cover_image_medium"] = medium_url if medium_url else None
+            book_info["cover_image_large"] = large_url if large_url else None
+        else:
+            # No cover object at all - set all to None
+            book_info["cover_image_small"] = None
+            book_info["cover_image_medium"] = None
+            book_info["cover_image_large"] = None
         
         # Ensure subtitle is explicitly included
         if "subtitle" not in book_info:
