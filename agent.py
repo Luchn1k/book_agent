@@ -7,7 +7,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, System
 
 from langgraph.prebuilt import ToolNode
 from models import get_llm
-from tools import ollama_web_search, open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local, search_book_cover_image
+from tools import duckduckgo_search, ollama_web_search, open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local, search_book_cover_image, check_book_in_library_by_title
 
 from logger import get_logger
 
@@ -18,8 +18,8 @@ class State(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     
 # Bind tools to specific agent nodes
-web_tools = [ollama_web_search]
-book_tools = [open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local, search_book_cover_image]
+web_tools = [duckduckgo_search]  # ollama_web_search deprecated
+book_tools = [open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local, search_book_cover_image, check_book_in_library_by_title]
 
 # We'll use a single routing agent that decides which tool to call.
 # This keeps the graph lightweight rather than a heavy supervisor setup.
@@ -34,19 +34,21 @@ system_prompt = SystemMessage(content="""Book metadata extraction agent. Researc
 
 Tools:
 1. Open Library API (primary)
-2. Web Search (if data missing - use ONCE with comprehensive query)
-3. Firebase (check user library)
+2. DuckDuckGo Search (if data missing - use ONCE with comprehensive query)
+3. Firebase (check user library by TITLE+AUTHOR, not just ISBN)
 4. Google Books image search (ONLY if Open Library has NO cover images)
 
 EFFICIENCY RULES:
-- Call open_library_isbn_search + search_user_books_local in PARALLEL (first turn)
+- Call open_library_isbn_search in FIRST turn
+- Once you have title+author from Open Library, call check_book_in_library_by_title to check if book is in user's library
+- IMPORTANT: Same book can have multiple ISBNs (different editions). Match by title+author, NOT ISBN.
 - Check Open Library response for ALL fields
-- If ANY critical data missing, call ollama_web_search ONCE with a COMPREHENSIVE query that asks for ALL missing fields at once
+- If ANY critical data missing, call duckduckgo_search ONCE with a COMPREHENSIVE query that asks for ALL missing fields at once
 - Example good query: "The Throne of Fire Rick Riordan series number description page count publisher date language"
 - Example BAD: Multiple separate searches for each field
 - Check Open Library response for cover images (cover_image_small, cover_image_medium, cover_image_large)
 - ONLY call search_book_cover_image if ALL Open Library cover URLs are null/missing
-- Maximum 3 tool calls total: 2 parallel + 1 comprehensive web search (if needed)
+- Maximum 3 tool calls total: open_library_isbn_search + check_book_in_library_by_title + 1 comprehensive web search (if needed)
 
 REQUIRED FIELDS (must have values or null):
 - title, author, subtitle, series_title, series_number, category, description
@@ -87,6 +89,7 @@ RULES:
 - cover_image_url: Use Open Library URLs first. ONLY call search_book_cover_image if Open Library returns null for ALL sizes
 - Web search: Create ONE comprehensive query with ALL missing fields, not multiple separate searches
 - Extract maximum data from single web search result
+- in_my_library: Use check_book_in_library_by_title with title+author (NOT ISBN) since same book can have multiple ISBNs
 - Output JSON only""")
 
 # The Recommendation System Prompt
@@ -122,17 +125,17 @@ def agent_node(state: State, config: RunnableConfig):
     # Calculate the exact current time at runtime
     current_time = datetime.datetime.now().strftime("%B %d, %Y %I:%M %p")
     
-    # Count how many times ollama_web_search has been called
+    # Count how many times duckduckgo_search has been called
     web_search_count = sum(
         1 for msg in state["messages"] 
         if hasattr(msg, 'tool_calls') and msg.tool_calls 
-        and any(tc.get('name') == 'ollama_web_search' for tc in msg.tool_calls)
+        and any(tc.get('name') == 'duckduckgo_search' for tc in msg.tool_calls)
     )
     
     # Add strong warning if web search already called
     extra_instruction = ""
     if web_search_count >= 1:
-        extra_instruction = "\n\n🚨 CRITICAL: You already called ollama_web_search. DO NOT call it again. Extract ALL data from the previous web search results. Set any remaining missing fields to null and return the complete JSON now."
+        extra_instruction = "\n\n🚨 CRITICAL: You already called duckduckgo_search. DO NOT call it again. Extract ALL data from the previous web search results. Set any remaining missing fields to null and return the complete JSON now."
     
     dynamic_prompt = SystemMessage(content=system_prompt.content + f"\n\nThe current date and time is: {current_time}." + extra_instruction)
     

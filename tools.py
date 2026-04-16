@@ -1,11 +1,13 @@
 import json
 import urllib.request
+import urllib.parse
 import os
 import time
 from typing import List, Dict, Any
 from langchain_core.tools import tool
 from langchain_core.runnables import RunnableConfig
 from firebase_init import get_firestore_client
+from duckduckgo_search import DDGS
 
 from logger import get_logger
 
@@ -42,9 +44,48 @@ def exponential_backoff_retry(func, *args, **kwargs):
                 raise
 
 @tool
+def duckduckgo_search(query: str, config: RunnableConfig) -> str:
+    """Search internet for book information using DuckDuckGo. Use ONCE with comprehensive query asking for ALL missing fields together (e.g., 'book title author series number description pages publisher date')."""
+    start_time = time.time()
+    logger.info(f"Tool Call: duckduckgo_search(query='{query}')")
+    
+    try:
+        # Use the duckduckgo_search library for reliable results
+        with DDGS() as ddgs:
+            # Get top 5 text search results
+            results = list(ddgs.text(query, max_results=5))
+        
+        if not results:
+            logger.warning("DuckDuckGo search returned no results.")
+            return "No internet results found. Set missing fields to null and return JSON."
+        
+        # Format results for the agent
+        formatted_results = []
+        for i, result in enumerate(results, 1):
+            title = result.get('title', '')
+            body = result.get('body', '')
+            href = result.get('href', '')
+            
+            formatted_results.append(f"Result {i}:\nTitle: {title}\nContent: {body}\nSource: {href}\n")
+        
+        result_text = "\n".join(formatted_results)
+        result_text += "\n\nExtract ALL available book data from above results. This is your only web search - get as much data as possible."
+        
+        elapsed = time.time() - start_time
+        logger.info(f"duckduckgo_search completed in {elapsed:.2f}s")
+        return result_text
+        
+    except Exception as e:
+        elapsed = time.time() - start_time
+        logger.error(f"Error executing DuckDuckGo search after {elapsed:.2f}s: {str(e)}", exc_info=True)
+        return f"Web search failed. Set missing fields to null and return JSON. Error: {str(e)}"
+
+
+@tool
 def ollama_web_search(query: str, config: RunnableConfig) -> str:
-    """Search internet for book information. Use ONCE with comprehensive query asking for ALL missing fields together (e.g., 'book title author series number description pages publisher date')."""
-    logger.info(f"Tool Call: ollama_web_search(query='{query}')")
+    """[DEPRECATED] Use duckduckgo_search instead. This tool is kept for backward compatibility but should not be used."""
+    logger.warning("ollama_web_search is DEPRECATED. Use duckduckgo_search instead.")
+    logger.info(f"Tool Call: ollama_web_search(query='{query}') [DEPRECATED]")
     
     # Get API key from environment
     api_key = os.environ.get("OLLAMA_API_KEY")
@@ -324,10 +365,62 @@ def get_user_book_details_from_firebase(config: RunnableConfig, limit: int = 10,
         return f"Error querying Firebase details: {str(e)}"
 
 @tool
+def check_book_in_library_by_title(config: RunnableConfig, title: str, author: str = "") -> str:
+    """Check if a book exists in user's library by matching title and optionally author.
+    This is more reliable than ISBN matching since the same book can have multiple ISBNs (different editions).
+    Returns 'true' if found, 'false' if not found, with matching book details if found.
+    You DO NOT need to provide a user_id. It is automatically injected."""
+    
+    logger.info(f"Tool Call: check_book_in_library_by_title(title='{title}', author='{author}')")
+    user_id = config.get("configurable", {}).get("user_id")
+    if not user_id:
+        return "Error: user_id is missing from the conversational context."
+        
+    db = get_firestore_client()
+    if not db:
+        return "Error: Firebase is not configured. Please supply the firebase_credentials.json file in the root directory."
+        
+    try:
+        query = db.collection('users').document(user_id).collection('books')
+        docs = query.stream()
+        
+        # Normalize search terms for fuzzy matching
+        title_lower = title.lower().strip()
+        author_lower = author.lower().strip() if author else ""
+        
+        for doc in docs:
+            book_data = doc.to_dict()
+            book_title = str(book_data.get('title', '')).lower().strip()
+            book_author = str(book_data.get('author', '')).lower().strip()
+            
+            # Check if title matches (fuzzy: check if one contains the other)
+            title_match = title_lower in book_title or book_title in title_lower
+            
+            # If author provided, check author match too
+            author_match = True
+            if author_lower:
+                author_match = author_lower in book_author or book_author in author_lower
+            
+            if title_match and author_match:
+                logger.info(f"Book found in library: {book_data.get('title')} by {book_data.get('author')}")
+                return json.dumps({
+                    "in_library": True,
+                    "matched_book": _clean_book_data(doc)
+                }, indent=2)
+        
+        logger.info(f"Book NOT found in library: {title} by {author}")
+        return json.dumps({"in_library": False})
+        
+    except Exception as e:
+        logger.error(f"Error checking book in library: {str(e)}", exc_info=True)
+        return f"Error checking library: {str(e)}"
+
+
+@tool
 def search_user_books_local(config: RunnableConfig, keywords: str, limit: int = 50, offset: int = 0) -> str:
     """Useful to physically search a user's library using one or more keywords.
     This splits the keywords string on spaces in python, and checks if ANY of those keywords
-    exist (case-insensitive) in the book's title, author, category, or series fields.
+    exist (case-insensitive) in the book's title, author, category, series, OR isbn fields.
     Returns detailed book records (excluding description and imageUrl format) matching the criteria.
     Supports pagination via `limit` (default 50) and `offset` (default 0).
     You DO NOT need to provide a user_id. It is automatically injected."""
@@ -352,12 +445,13 @@ def search_user_books_local(config: RunnableConfig, keywords: str, limit: int = 
         for doc in docs:
             book_data = doc.to_dict()
             
-            # Compute a single string containing all searchable fields
+            # Compute a single string containing all searchable fields INCLUDING ISBN
             searchable_text = " ".join([
                 str(book_data.get('title', '')),
                 str(book_data.get('author', '')),
                 str(book_data.get('category', '')),
                 str(book_data.get('series', '')),
+                str(book_data.get('isbn', '')),
             ]).lower()
             
             # Check if any search term is part of any of text
