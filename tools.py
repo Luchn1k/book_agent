@@ -7,7 +7,7 @@ from typing import List, Dict, Any
 from langchain_core.tools import tool
 from langchain_core.runnables import RunnableConfig
 from firebase_init import get_firestore_client
-from duckduckgo_search import DDGS
+from ddgs import DDGS
 
 from logger import get_logger
 
@@ -50,13 +50,14 @@ def duckduckgo_search(query: str, config: RunnableConfig) -> str:
     logger.info(f"Tool Call: duckduckgo_search(query='{query}')")
     
     try:
-        # Use the duckduckgo_search library for reliable results
+        # Use the ddgs library for reliable results
         with DDGS() as ddgs:
             # Get top 5 text search results
+            # The search results in v9+ are returned directly as a list or generator
             results = list(ddgs.text(query, max_results=5))
         
         if not results:
-            logger.warning("DuckDuckGo search returned no results.")
+            logger.warning("DuckDuckGo (ddgs) search returned no results.")
             return "No internet results found. Set missing fields to null and return JSON."
         
         # Format results for the agent

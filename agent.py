@@ -7,7 +7,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, System
 
 from langgraph.prebuilt import ToolNode
 from models import get_llm
-from tools import duckduckgo_search, ollama_web_search, open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local, search_book_cover_image, check_book_in_library_by_title
+from tools import duckduckgo_search, open_library_isbn_search, get_user_books_from_firebase, get_user_book_details_from_firebase, search_user_books_local, search_book_cover_image, check_book_in_library_by_title
 
 from logger import get_logger
 
