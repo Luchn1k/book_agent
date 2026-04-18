@@ -1,4 +1,5 @@
 import os
+import json
 import firebase_admin
 from firebase_admin import credentials, firestore, auth
 from logger import get_logger
@@ -15,18 +16,30 @@ def initialize_firebase():
         return True
     
     try:
+        # 1. OPTION A: Load from Environment Variable (Secure Secret)
+        creds_json = os.environ.get("FIREBASE_CREDENTIALS_JSON")
+        if creds_json:
+            logger.info("Initializing Firebase from environment variable (Secret)")
+            cred_dict = json.loads(creds_json)
+            cred = credentials.Certificate(cred_dict)
+            firebase_admin.initialize_app(cred)
+            _firebase_initialized = True
+            return True
+            
+        # 2. OPTION B: Fallback to physical file
         BASE_DIR = os.environ.get("BASE_DIR", "")
         creds_path = os.path.join(BASE_DIR, "google-services.json") if BASE_DIR else "google-services.json"
         
         if os.path.exists(creds_path):
+            logger.info(f"Initializing Firebase from physical file: {creds_path}")
             cred = credentials.Certificate(creds_path)
             firebase_admin.initialize_app(cred)
             _firebase_initialized = True
-            logger.info("Firebase initialized successfully")
             return True
         else:
-            logger.error(f"Firebase credentials not found at {creds_path}")
+            logger.error("Firebase credentials not found (No FIREBASE_CREDENTIALS_JSON env or google-services.json file)")
             return False
+            
     except Exception as e:
         logger.error(f"Failed to initialize Firebase: {e}")
         return False
