@@ -1,0 +1,18 @@
+{
+  "id": "unified_book_agent_2026",
+  "name": "Unified Book Agent",
+  "description": "Comprehensive agent for book metadata extraction and personalized library recommendations. Powered by Gemma 4 and Google ADK.",
+  "endpoint": "http://localhost:8000",
+  "capabilities": [
+    {
+      "type": "metadata_extraction",
+      "description": "Provides detailed book information via ISBN lookup."
+    },
+    {
+      "type": "recommendations",
+      "description": "Suggests books based on user library contents and preferences."
+    }
+  ],
+  "model": "google/gemma-4-31b-it",
+  "protocol": "a2a-v1"
+}
